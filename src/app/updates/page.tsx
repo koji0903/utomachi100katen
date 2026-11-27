@@ -110,11 +110,31 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.0 */}
+                    {/* v1.34.1 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2 underline decoration-blue-200 underline-offset-4 decoration-2">帳票印刷：A4 1枚の帳票が複数枚（白紙ページ含む）で印刷される不具合を修正</h3>
+                            <ul className="space-y-2">
+                                {[
+                                    "印刷時CSSの背景レイアウト非表示化：従来の visibility: hidden では背後ページの高さが残り2ページ目以降が白紙印刷されていた問題を、:has(.printable-document) を用いた display: none 制御により完全に解消",
+                                    "不要な強制改ページ（page-break-after: always）および min-height: 297mm によるサブピクセル溢れを撤廃し、請求書・納品書・領収書・支払明細・代行請求書・FAX注文票のすべてがA4 1枚に正確に収まるよう改善"
+                                ].map((item, i) => (
+                                    <li key={i} className="flex items-start gap-2 text-sm text-slate-600 leading-relaxed">
+                                        <div className="mt-1.5 w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" />
+                                        {item}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.0 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.0 - 2026.11.20</div>
                             <h3 className="font-bold text-slate-800 mb-2 underline decoration-blue-200 underline-offset-4 decoration-2">セキュリティ全面強化＆コア業務ロジック・EC同期の網羅的バグ修正</h3>
                             <ul className="space-y-2">
                                 {[

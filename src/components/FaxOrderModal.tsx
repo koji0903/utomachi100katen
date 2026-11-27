@@ -855,23 +855,35 @@ export function FaxOrderModal({ isOpen, onClose, initialPurchase }: FaxOrderModa
                                         padding: 0 !important;
                                         width: 210mm !important;
                                         height: auto !important;
+                                        overflow: visible !important;
                                         background: #fff !important;
                                         -webkit-print-color-adjust: exact !important;
                                         print-color-adjust: exact !important;
                                     }
-                                    body * {
-                                        visibility: hidden !important;
+                                    body *:not(:has(.printable-document)):not(.printable-document):not(.printable-document *) {
+                                        display: none !important;
                                     }
-                                    .printable-document,
-                                    .printable-document * {
-                                        visibility: visible !important;
+                                    *:has(.printable-document) {
+                                        position: static !important;
+                                        overflow: visible !important;
+                                        height: auto !important;
+                                        max-height: none !important;
+                                        width: auto !important;
+                                        max-width: none !important;
+                                        margin: 0 !important;
+                                        padding: 0 !important;
+                                        background: transparent !important;
+                                        box-shadow: none !important;
+                                        border: none !important;
+                                        transform: none !important;
                                     }
                                     .printable-document {
-                                        position: absolute !important;
-                                        left: 0 !important;
-                                        top: 0 !important;
+                                        position: relative !important;
+                                        left: auto !important;
+                                        top: auto !important;
                                         width: 210mm !important;
-                                        min-height: 297mm !important;
+                                        min-height: 0 !important;
+                                        height: auto !important;
                                         margin: 0 !important;
                                         padding: 16mm 18mm !important;
                                         box-shadow: none !important;

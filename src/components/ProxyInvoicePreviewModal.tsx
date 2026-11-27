@@ -223,11 +223,11 @@ export function ProxyInvoicePreviewModal({
                     }}>
                         <style jsx global>{`
                             @media print {
-                                @page { size: A4; margin: 0; }
-                                html, body { margin: 0 !important; padding: 0 !important; width: 210mm !important; height: auto !important; background: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-                                body * { visibility: hidden !important; }
-                                .printable-document, .printable-document * { visibility: visible !important; }
-                                .printable-document { position: absolute !important; left: 0 !important; top: 0 !important; width: 210mm !important; min-height: 297mm !important; margin: 0 !important; padding: 15mm 20mm !important; box-shadow: none !important; background: white !important; box-sizing: border-box !important; page-break-after: always; }
+                                @page { size: A4 portrait; margin: 0; }
+                                html, body { margin: 0 !important; padding: 0 !important; width: 210mm !important; height: auto !important; overflow: visible !important; background: #fff !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+                                body *:not(:has(.printable-document)):not(.printable-document):not(.printable-document *) { display: none !important; }
+                                *:has(.printable-document) { position: static !important; overflow: visible !important; height: auto !important; max-height: none !important; width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; background: transparent !important; box-shadow: none !important; border: none !important; transform: none !important; }
+                                .printable-document { position: relative !important; left: auto !important; top: auto !important; width: 210mm !important; min-height: 0 !important; height: auto !important; margin: 0 !important; padding: 12mm 18mm !important; box-shadow: none !important; background: white !important; box-sizing: border-box !important; }
                                 .printable-document table tr { page-break-inside: avoid; break-inside: avoid; }
                             }
                         `}</style>

@@ -11,8 +11,8 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.0";
-export const RELEASE_DATE = "2026.11.20";
+export const CURRENT_VERSION = "v1.34.1";
+export const RELEASE_DATE = "2026.11.27";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
     {
