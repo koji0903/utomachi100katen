@@ -11,10 +11,15 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.1";
-export const RELEASE_DATE = "2026.11.27";
+export const CURRENT_VERSION = "v1.34.2";
+export const RELEASE_DATE = "2026.12.01";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    {
+        name: "業務画面の遷移と売上・店舗在庫の整合性",
+        description: "ログイン後の元画面復帰、在庫履歴からの関連記録表示、カレンダーの絞り込み、同一ページでの操作ショートカット、店舗在庫の0個確定、売上編集時の在庫反映を修正。",
+        status: "completed"
+    },
     {
         name: "セキュリティ全面強化（API認証・ルール厳格化・インジェクション対策）＆業務ロジック最終監査改修",
         description: "未認証Server Action（Amazon商品同期）のwithAuth保護API移行、Firestore/Storage Security Rulesの厳格化（監査ログ改ざん防止・SVG/HTMLアップロード遮断・マジックバイト検証）、HTMLメール＆CSVインジェクション対策、HTTPセキュリティヘッダー導入を実施。あわせて支払い管理の未払い戻しエラー修正、決算在庫レポートの補充取消符号修正、月次合算請求書消失防止、売上ゴミ箱復元・編集時過去単価保持、Square/Shopify/Amazon同期のアトミック化・BOM展開・排他ロックを完了。",

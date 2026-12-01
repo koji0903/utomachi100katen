@@ -65,46 +65,30 @@ export function calculateDaysRemaining(
     const stock = customStock !== undefined ? customStock : (product?.stock ?? 0);
     if (stock <= 0) return 0;
 
-    const now = new Date();
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(now.getDate() - 30);
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+    const start = new Date(`${today}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - 29);
+    const firstDay = start.toISOString().slice(0, 10);
 
     const productId = product.id;
     let totalSold = 0;
 
-    // Find composite products that contain this product as a component
-    const parentComposites = allProducts?.filter(p => !p.isTrashed && p.isComposite && p.components?.some(c => c.productId === productId)) || [];
-
-    // Filter sales for this product in the last 30 days
-    sales.forEach(sale => {
-        if (sale.isTrashed) return;
-        // Handle YYYY-MM-DD format
-        const saleDate = new Date(sale.period);
-        if (sale.type === 'daily' && !isNaN(saleDate.getTime())) {
-            const saleTime = saleDate.getTime();
-            if (saleTime >= thirtyDaysAgo.getTime() - 24 * 60 * 60 * 1000 && saleTime <= now.getTime() + 24 * 60 * 60 * 1000) {
-                // Direct product sales
-                const item = sale.items?.find(i => i.productId === productId);
-                if (item) {
-                    totalSold += item.quantity || 0;
-                }
-                // Indirect consumption through composite/set products
-                if (parentComposites.length > 0) {
-                    sale.items?.forEach(sItem => {
-                        const parent = parentComposites.find(cp => cp.id === sItem.productId);
-                        if (parent && parent.components) {
-                            const comp = parent.components.find(c => c.productId === productId);
-                            if (comp) {
-                                totalSold += (comp.quantity || 0) * (sItem.quantity || 0);
-                            }
-                        }
-                    });
-                }
-            }
+    const componentQuantities = new Map((allProducts ?? [])
+        .filter(p => !p.isTrashed && p.isComposite)
+        .map(p => [p.id, (p.components ?? []).reduce(
+            (sum, component) => sum + (component.productId === productId ? component.quantity : 0), 0
+        )]));
+    for (const sale of sales) {
+        if (sale.isTrashed || sale.type !== 'daily') continue;
+        const day = (sale.period ?? '').slice(0, 10);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < firstDay || day > today) continue;
+        for (const item of sale.items ?? []) {
+            const units = (item.productId === productId ? 1 : 0) + (componentQuantities.get(item.productId) ?? 0);
+            totalSold += units * (item.quantity || 0);
         }
-    });
+    }
 
-    if (totalSold === 0) return Infinity;
+    if (totalSold <= 0) return Infinity;
 
     const dailyAvg = totalSold / 30;
     return Math.floor(stock / dailyAvg);

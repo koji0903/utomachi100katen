@@ -3,6 +3,8 @@
 
 import { useState, Suspense, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { consumeNavigationParams } from "@/lib/navigation";
 import { 
     Plus, Tag, CreditCard, Search, Calendar, ChevronLeft, ChevronRight, 
     MoreVertical, Trash2, Download, Mail, ArrowUpRight, Edit2, Wallet, ArrowDownCircle, ArrowUpCircle, Receipt, Eye
@@ -34,6 +36,8 @@ const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
 };
 
 function ExpensePageContent() {
+    const router = useRouter();
+    const action = useSearchParams().get("action");
     const { isLoaded, expenses, deleteExpense } = useStore();
     const [searchQuery, setSearchQuery] = useState("");
     const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
@@ -50,26 +54,16 @@ function ExpensePageContent() {
 
     // Handle action query parameter from global Command Palette
     useEffect(() => {
-        if (typeof window !== "undefined") {
-            const params = new URLSearchParams(window.location.search);
-            const action = params.get("action");
-            if (action === "new-expense") {
-                setIsUploadModalOpen(true);
-            } else if (action === "fixed-cost") {
-                // Redirect directly to the unified fixed-costs management page
-                window.location.href = "/fixed-costs";
-            } else if (action === "replenish") {
-                setIsReplenishModalOpen(true);
-            } else if (action === "transfer") {
-                setIsTransferModalOpen(true);
-            }
-
-            if (action) {
-                const newUrl = window.location.pathname;
-                window.history.replaceState({}, document.title, newUrl);
-            }
+        if (action === "fixed-cost") {
+            router.replace("/fixed-costs");
+            return;
         }
-    }, []);
+        if (action === "new-expense") setIsUploadModalOpen(true);
+        else if (action === "replenish") setIsReplenishModalOpen(true);
+        else if (action === "transfer") setIsTransferModalOpen(true);
+        else return;
+        consumeNavigationParams("action");
+    }, [action, router]);
 
     // Petty Cash Calculations (Reactive to any change in expenses or period)
     const { 

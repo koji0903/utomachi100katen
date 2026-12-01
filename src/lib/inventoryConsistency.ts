@@ -238,6 +238,23 @@ export function diffInventoryEffects(
     ]);
 }
 
+export function getUpdatedSaleInventoryEffects(
+    previous: SaleLike,
+    next: SaleLike,
+    products: ProductLike[],
+    stores: StoreLike[],
+): InventoryEffect[] {
+    const countItems = (sale: SaleLike) => mergeInventoryEffects((sale.items ?? []).map(item => ({
+        scope: 'main',
+        productId: item.productId,
+        quantity: item.quantity,
+    })));
+    if (previous.storeId === next.storeId && diffInventoryEffects(countItems(previous), countItems(next)).length === 0) {
+        return getSaleInventoryEffects(previous, products, stores);
+    }
+    return getSaleInventoryEffects(next, products, stores);
+}
+
 export function getDailyReportInventoryEffects(
     report: DailyReportLike | null | undefined,
     stores: StoreLike[],

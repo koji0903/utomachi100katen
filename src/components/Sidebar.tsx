@@ -75,7 +75,7 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
     if (window.confirm("ログアウトしてもよろしいですか？")) {
       try {
         await logout();
-        router.push("/login");
+        router.replace("/login");
       } catch (error) {
         console.error("Logout failed:", error);
       }
@@ -127,11 +127,15 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
             <h2 className="px-4 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400 mb-3">{group.label}</h2>
             <nav className="space-y-1">
               {group.items.map((item) => {
-                const isActive = pathname === item.href;
+                const isActive = pathname === item.href ||
+                  (item.href !== "/" && pathname.startsWith(item.href + "/") &&
+                    !groups.some(group => group.items.some(link => link.href.length > item.href.length &&
+                      (pathname === link.href || pathname.startsWith(link.href + "/")))));
                 return (
                   <Link
                     key={item.name}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={handleNavClick}
                     className={`group flex items-center px-4 py-3 text-sm font-bold rounded-xl transition-all duration-200 ${isActive
                       ? "bg-[#1e3a8a] text-white shadow-md shadow-blue-900/10 translate-x-1"

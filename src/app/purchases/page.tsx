@@ -11,6 +11,7 @@ import { calculateDaysRemaining } from "@/lib/stockUtils";
 import { showNotification } from "@/lib/notifications";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { PURCHASE_STATUS_ORDER } from "@/lib/inventoryConsistency";
+import { matchesPurchaseDate } from "@/lib/navigation";
 
 function PurchasesPageContent() {
     const { isLoaded, purchases, products, suppliers, sales, addPurchase, updatePurchase, deletePurchase, restorePurchase, permanentlyDeletePurchase } = useStore();
@@ -31,7 +32,9 @@ function PurchasesPageContent() {
 
     const [editingPurchase, setEditingPurchase] = useState<Purchase | null>(null);
     const [isGenerating, setIsGenerating] = useState(false);
-    const [showTrash, setShowTrash] = useState(false);
+    const [showPurchaseTrash, setShowTrash] = useState(false);
+    const linkedPurchase = highlightId ? purchases.find(p => p.id === highlightId) : undefined;
+    const showTrash = highlightId ? Boolean(linkedPurchase?.isTrashed) : showPurchaseTrash;
     const [isFaxModalOpen, setIsFaxModalOpen] = useState(false);
     const [faxTargetPurchase, setFaxTargetPurchase] = useState<Purchase | null>(null);
 
@@ -122,7 +125,7 @@ function PurchasesPageContent() {
 
     if (!isLoaded) return <div className="p-8">読み込み中...</div>;
 
-    const filteredPurchases = purchases
+    const filteredPurchases = highlightId ? (linkedPurchase ? [linkedPurchase] : []) : purchases
         .filter(p => !!p.isTrashed === showTrash)
         .filter((purchase) => {
             // Search filter
@@ -134,7 +137,7 @@ function PurchasesPageContent() {
             const matchesSearch = itemsMatches || (supplier?.name || "").toLowerCase().includes(searchQuery.toLowerCase());
 
             // Date filter
-            const matchesDate = !filterDate || purchase.orderDate === filterDate || purchase.arrivalDate === filterDate;
+            const matchesDate = matchesPurchaseDate(purchase, filterDate);
 
             // Status filter
             const matchesStatus = statusFilter === "all"
@@ -312,8 +315,8 @@ function PurchasesPageContent() {
                     </div>
                     <div>
                         <div className="flex items-center gap-2 mb-1">
-                            {filterDate && (
-                                <Link href="/purchases" className="p-1 hover:bg-emerald-50 rounded-lg text-emerald-400 hover:text-emerald-600 transition-colors">
+                            {(filterDate || highlightId) && (
+                                <Link href="/purchases" aria-label="仕入一覧に戻る" className="p-1 hover:bg-emerald-50 rounded-lg text-emerald-400 hover:text-emerald-600 transition-colors">
                                     <ChevronLeft className="w-4 h-4" />
                                 </Link>
                             )}
@@ -327,6 +330,7 @@ function PurchasesPageContent() {
                 <div className="flex flex-wrap gap-3">
                     <button
                         onClick={() => setShowTrash(!showTrash)}
+                        disabled={Boolean(highlightId)}
                         className={`flex items-center gap-2 px-4 py-2.5 font-bold rounded-xl shadow-sm active:scale-95 transition-all text-sm border ${showTrash ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'}`}
                     >
                         <Trash2 className="w-4 h-4" />

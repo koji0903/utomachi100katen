@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import { getReportType } from "@/lib/navigation";
 import Link from "next/link";
 import {
     X, FileText, CheckCircle2, Pencil, ChevronDown, Loader2,
@@ -1491,10 +1492,12 @@ function ReportsPageContent() {
     const [showForm, setShowForm] = useState(false);
     const [editTarget, setEditTarget] = useState<DailyReport | null>(null);
     const [toast, setToast] = useState<"saved" | "updated" | null>(null);
-    const [filterType, setFilterType] = useState<"all" | "office" | "store" | "activity">("all");
     const [showTrash, setShowTrash] = useState(false);
 
     const filterDate = searchParams.get("date");
+    const highlightId = searchParams.get("id");
+    const filterType = getReportType(searchParams.get("type"));
+    const linkedReport = highlightId ? dailyReports.find(report => report.id === highlightId) : undefined;
 
     const showToast = (type: "saved" | "updated") => {
         setToast(type);
@@ -1530,7 +1533,9 @@ function ReportsPageContent() {
         .sort((a, b) => b.date.localeCompare(a.date));
     let filtered = filterType === "all" ? sorted : sorted.filter(r => r.type === filterType);
 
-    if (filterDate) {
+    if (highlightId) {
+        filtered = linkedReport ? [linkedReport] : [];
+    } else if (filterDate) {
         filtered = filtered.filter(r => r.date === filterDate);
     }
 
@@ -1544,8 +1549,8 @@ function ReportsPageContent() {
                     </div>
                     <div>
                         <div className="flex items-center gap-2 mb-1">
-                            {filterDate && (
-                                <Link href="/reports" className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 transition-colors">
+                            {(filterDate || highlightId) && (
+                                <Link href="/reports" aria-label="日報一覧に戻る" className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 transition-colors">
                                     <ChevronLeft className="w-4 h-4" />
                                 </Link>
                             )}
@@ -1586,22 +1591,24 @@ function ReportsPageContent() {
             )}
 
             {/* Filter tabs */}
-            {dailyReports.length > 0 && (
+            {!highlightId && dailyReports.length > 0 && (
                 <div className="flex gap-2 mb-4">
                     {([
                         { value: "all", label: "すべて" },
                         { value: "activity", label: "📸 活動記録" },
                         { value: "store", label: "🏪 店舗" },
                         { value: "office", label: "🖥 事務所" },
-                    ] as const).map(f => (
-                        <button key={f.value}
-                            onClick={() => setFilterType(f.value)}
+                    ] as const).map(f => {
+                        const params = new URLSearchParams(searchParams.toString());
+                        if (f.value === "all") params.delete("type");
+                        else params.set("type", f.value);
+                        return <Link key={f.value} href={params.size ? `/reports?${params}` : "/reports"} scroll={false}
                             className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${filterType === f.value ? "text-white" : "text-slate-500 bg-white border border-slate-200"}`}
                             style={filterType === f.value ? { backgroundColor: BRAND } : {}}
                         >
                             {f.label}
-                        </button>
-                    ))}
+                        </Link>;
+                    })}
                     <span className="ml-auto text-xs text-slate-400 self-center">{filtered.length}件</span>
                 </div>
             )}
@@ -1617,12 +1624,12 @@ function ReportsPageContent() {
                         <ClipboardList className="w-10 h-10" style={{ color: BRAND }} />
                     </div>
                     <h3 className="text-base font-bold text-slate-700 mb-1">
-                        {filterType !== "all" ? "該当する日報はありません" : "日報がまだありません"}
+                        {highlightId ? "指定された日報が見つかりません" : filterType !== "all" || filterDate ? "該当する日報はありません" : "日報がまだありません"}
                     </h3>
                     <p className="text-sm text-slate-400 mb-6 max-w-xs">
                         現場での気づきや作業内容を記録すると、売上との相関分析にも活用できます。
                     </p>
-                    {filterType === "all" && (
+                    {filterType === "all" && !highlightId && !filterDate && (
                         <button onClick={() => setShowForm(true)}
                             className="flex items-center gap-2 px-5 py-3 text-white font-bold rounded-2xl"
                             style={{ backgroundColor: BRAND }}>

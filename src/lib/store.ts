@@ -15,6 +15,7 @@ import {
     getDailyReportInventoryEffects,
     getPurchaseInventoryEffects,
     getSaleInventoryEffects,
+    getUpdatedSaleInventoryEffects,
     mergeInventoryEffects,
     normalizeSaleTotals,
     type InventoryEffect,
@@ -1644,8 +1645,14 @@ export function useStore() {
         if (!currentSale) return;
         const oldEffects = getSaleInventoryEffects(currentSale, products, retailStores);
         const saleWithoutOldSnapshot = { ...currentSale, ...saleData, inventoryEffects: undefined } as Sale;
-        const normalizedSale = normalizeSaleTotals(saleWithoutOldSnapshot) as Sale;
-        const newEffects = getSaleInventoryEffects(normalizedSale, products, retailStores);
+        const normalizedSale = normalizeSaleTotals(saleData.items ? {
+            ...saleWithoutOldSnapshot,
+            totalQuantity: saleData.totalQuantity,
+            totalAmount: saleData.totalAmount,
+            totalCommission: saleData.totalCommission,
+            totalNetProfit: saleData.totalNetProfit,
+        } : saleWithoutOldSnapshot);
+        const newEffects = getUpdatedSaleInventoryEffects(currentSale, normalizedSale, products, retailStores);
         const newSale = {
             ...normalizedSale,
             inventoryEffects: newEffects,
@@ -2971,7 +2978,7 @@ export function useStore() {
                         type: actualDiff >= 0 ? 'in' : 'out',
                         quantity: Math.abs(actualDiff),
                         reason,
-                        referenceId,
+                        ...(referenceId ? { referenceId } : {}),
                         date: movementDate,
                         ...(remarks !== undefined ? { remarks } : {}),
                         createdAt: serverTimestamp(),
@@ -2995,7 +3002,7 @@ export function useStore() {
                 type: diff >= 0 ? 'in' : 'out',
                 quantity: Math.abs(diff),
                 reason,
-                referenceId,
+                ...(referenceId ? { referenceId } : {}),
                 date: movementDate,
                 ...(remarks !== undefined ? { remarks } : {}),
                 createdAt: serverTimestamp(),

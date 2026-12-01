@@ -1,12 +1,21 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { Suspense, useState, useMemo, useEffect } from "react";
+import { useSearchParams } from "next/navigation";
+import { consumeNavigationParams } from "@/lib/navigation";
 import { BookOpen, Plus, Edit2, Trash2, ArrowRightCircle, ExternalLink, Sparkles, AlertCircle, Search, X } from "lucide-react";
 import { useStore, BusinessManual } from "@/lib/store";
 import { GuidelineEditorModal } from "@/components/GuidelineEditorModal";
 import { showNotification } from "@/lib/notifications";
 
 export default function GuidelinesPage() {
+    return <Suspense fallback={<div className="p-8">読み込み中...</div>}><GuidelinesPageContent /></Suspense>;
+}
+
+function GuidelinesPageContent() {
+    const searchParams = useSearchParams();
+    const action = searchParams.get("action");
+    const selectId = searchParams.get("select");
     const { businessManuals, deleteBusinessManual, addBusinessManual, printArchives, isLoaded } = useStore();
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [editorOpen, setEditorOpen] = useState(false);
@@ -82,26 +91,13 @@ export default function GuidelinesPage() {
 
     // Handle action and select query parameters from global Command Palette
     useEffect(() => {
-        if (typeof window !== "undefined") {
-            const params = new URLSearchParams(window.location.search);
-            const action = params.get("action");
-            const selectId = params.get("select");
-
-            if (action === "new-guideline") {
-                setEditingManual(undefined);
-                setEditorOpen(true);
-            }
-
-            if (selectId) {
-                setSelectedId(selectId);
-            }
-
-            if (action || selectId) {
-                const newUrl = window.location.pathname;
-                window.history.replaceState({}, document.title, newUrl);
-            }
+        if (action === "new-guideline") {
+            setEditingManual(undefined);
+            setEditorOpen(true);
         }
-    }, [businessManuals]);
+        if (selectId) setSelectedId(selectId);
+        if (action === "new-guideline" || selectId) consumeNavigationParams("action", "select");
+    }, [action, selectId]);
 
     const filteredManuals = useMemo(() => {
         if (!searchQuery.trim()) return businessManuals;

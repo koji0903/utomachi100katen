@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Suspense, useState, useEffect, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
+import { consumeNavigationParams } from "@/lib/navigation";
 import {
     Plus,
     Search,
@@ -239,6 +241,11 @@ const EmptyState = ({ showTrash, onNewClick }: { showTrash: boolean; onNewClick:
 );
 
 export default function TodoPage() {
+    return <Suspense fallback={<div className="p-8">読み込み中...</div>}><TodoPageContent /></Suspense>;
+}
+
+function TodoPageContent() {
+    const action = useSearchParams().get("action");
     const { 
         challenges, 
         addChallenge, 
@@ -302,19 +309,10 @@ export default function TodoPage() {
 
     // Handle action query parameter from global Command Palette
     useEffect(() => {
-        if (typeof window !== "undefined") {
-            const params = new URLSearchParams(window.location.search);
-            const action = params.get("action");
-            if (action === "new-todo") {
-                handleOpenModal();
-            }
-
-            if (action) {
-                const newUrl = window.location.pathname;
-                window.history.replaceState({}, document.title, newUrl);
-            }
-        }
-    }, [handleOpenModal]);
+        if (action !== "new-todo") return;
+        handleOpenModal();
+        consumeNavigationParams("action");
+    }, [action, handleOpenModal]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();

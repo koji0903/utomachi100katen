@@ -32,6 +32,7 @@ import {
     Box
 } from "lucide-react";
 import Link from "next/link";
+import { recordHref } from "@/lib/navigation";
 import { NumberInput } from "@/components/NumberInput";
 
 export default function InventoryPage() {
@@ -784,7 +785,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (qty === 0) return;
+        if (isSubmitting || (inputType === 'diff' && qty === 0)) return;
         setIsSubmitting(true);
         try {
             const finalReason = inputType === 'absolute' ? 'audit' : reason;
@@ -792,6 +793,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
             onClose();
         } catch (error) {
             console.error(error);
+            showNotification('店舗在庫の調整を保存できませんでした。', 'error');
         } finally {
             setIsSubmitting(false);
         }
@@ -897,7 +899,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
 }
 
 function ProductHistoryModal({ productId, onClose }: { productId: string; onClose: () => void }) {
-    const { products, stockMovements, stockConversions, compositeProductions } = useStore();
+    const { products, stockMovements, stockConversions, compositeProductions, issuedDocuments, dailyReports, purchases, sales, inventoryAudits } = useStore();
     const product = products.find(p => p.id === productId);
 
     const history = useMemo(() => {
@@ -1001,13 +1003,20 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
         }
         
         switch (item.reason) {
-            case 'sale': return `/sales?id=${item.referenceId}`;
-            case 'purchase': return `/purchases?id=${item.referenceId}`;
-            case 'promotion':
+            case 'sale':
+            case 'return':
             case 'manual':
-                // Check if source is movement and reason is manual/promotion, usually from daily reports
-                if (item.source === 'movement') return `/reports?id=${item.referenceId}`;
+            case 'purchase':
+            case 'promotion':
+            case 'audit': {
+                const id = item.referenceId;
+                if (issuedDocuments.some(record => record.id === id)) return recordHref('/documents', id);
+                if (sales.some(record => record.id === id)) return recordHref('/sales', id);
+                if (purchases.some(record => record.id === id)) return recordHref('/purchases', id);
+                if (dailyReports.some(record => record.id === id)) return recordHref('/reports', id);
+                if (inventoryAudits.some(record => record.id === id && !record.isTrashed)) return `/inventory/audits/${encodeURIComponent(id)}`;
                 return null;
+            }
             case 'conversion': return '/products/conversion';
             case 'production': return '/products/composite-production';
             default:
@@ -1063,7 +1072,7 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
 
                                                         if (url) {
                                                             return (
-                                                                <Link href={url} className={badgeCls}>
+                                                                <Link href={url} className={badgeCls} onClick={onClose}>
                                                                     {label} ↗
                                                                 </Link>
                                                             );

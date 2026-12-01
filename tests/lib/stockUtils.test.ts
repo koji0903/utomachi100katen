@@ -3,6 +3,18 @@ import { calculateDaysRemaining, getStockoutStatus, getProductStockBreakdown } f
 import { Product, Sale } from "@/lib/store";
 
 describe("calculateDaysRemaining", () => {
+    it("同じ商品の別明細を合算し、未来の売上を除く", () => {
+        const period = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+        const sale: Sale = {
+            id: "sale-duplicate", storeId: "store", period, type: "daily",
+            totalQuantity: 30, totalAmount: 3000, totalCommission: 0, totalNetProfit: 3000,
+            items: [10, 20].map(quantity => ({
+                productId: "prod_1", quantity, priceAtSale: 100, subtotal: quantity * 100,
+                commission: 0, netProfit: quantity * 100,
+            })),
+        };
+        expect(calculateDaysRemaining(dummyProduct, [sale, { ...sale, period: "2999-01-01" }])).toBe(30);
+    });
     const dummyProduct: Product = {
         id: "prod_1",
         name: "テスト商品",

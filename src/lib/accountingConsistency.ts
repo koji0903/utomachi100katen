@@ -14,7 +14,7 @@ export function getInvoicePaymentError(
         return '入金額は0円より大きい金額を入力してください。';
     }
     const alreadyPaid = payments
-        .filter(payment => !payment.isTrashed && payment.id !== excludePaymentId)
+        .filter(payment => !payment.isTrashed && (excludePaymentId === undefined || payment.id !== excludePaymentId))
         .reduce((sum, payment) => sum + payment.amount, 0);
     const remaining = Math.max(0, invoiceTotal - alreadyPaid);
     if (amount > remaining) {

@@ -7,6 +7,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { Menu, Search } from "lucide-react";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { getLoginDestination } from "@/lib/navigation";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
     const { user, loading } = useAuth();
@@ -34,9 +35,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
     useEffect(() => {
         if (!loading && !user && pathname !== "/login") {
-            router.push("/login");
+            const { pathname, search, hash } = window.location;
+            const params = new URLSearchParams({ next: pathname + search + hash });
+            router.replace(`/login?${params}`);
         } else if (!loading && user && pathname === "/login") {
-            router.push("/");
+            const params = new URLSearchParams(window.location.search);
+            router.replace(getLoginDestination(params.get("next")));
         }
     }, [user, loading, router, pathname]);
 
@@ -91,7 +95,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                     </button>
                 </header>
 
-                <main className="flex-1 overflow-y-auto bg-[#f8fafc] print:overflow-visible print:bg-white">
+                <main id="main-content" className="flex-1 overflow-y-auto bg-[#f8fafc] print:overflow-visible print:bg-white">
                     <div className="max-w-[1600px] mx-auto min-h-full print:max-w-none print:m-0">
                         <ErrorBoundary key={pathname}>
                             {children}

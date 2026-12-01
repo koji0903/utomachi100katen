@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/authContext";
 import { Box, PlayCircle } from "lucide-react";
 
@@ -12,7 +11,6 @@ export default function LoginPage() {
     const [password, setPassword] = useState("");
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
-    const router = useRouter();
     const { loginAsDemo } = useAuth();
 
     const handleLogin = async (e: React.FormEvent) => {
@@ -22,7 +20,6 @@ export default function LoginPage() {
 
         try {
             await signInWithEmailAndPassword(auth, email, password);
-            router.push("/");
         } catch (err: any) {
             setError("ログインに失敗しました。メールアドレスまたはパスワードが正しくありません。");
             if (process.env.NODE_ENV !== "production") {
@@ -35,7 +32,6 @@ export default function LoginPage() {
 
     const handleDemoLogin = () => {
         loginAsDemo();
-        router.push("/");
     };
 
     return (

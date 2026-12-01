@@ -110,11 +110,28 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.1 */}
+                    {/* v1.34.2 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">業務画面の遷移と売上・店舗在庫の整合性を改善</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>ログイン後に元のページへ戻り、カレンダーから日報の種別や仕入の入荷・支払日の記録を表示。</li>
+                                <li>在庫履歴から対象の帳票・売上・仕入・日報・棚卸しへ移動。過去月の売上も個別リンクで表示。</li>
+                                <li>経費・ToDo・マニュアルの操作ショートカットが、同じページを開いているときも動作。</li>
+                                <li>棚卸しで店舗在庫を0個に確定できるよう修正。売上の数量と店舗が変わらない編集では登録時の在庫反映を保持。</li>
+                                <li>欠品予測で同一商品の複数明細を合算し、日本時間の直近30日で集計。</li>
+                                <li>合算請求書の対象を一覧に表示中の納品書に絞り、絞り込み後の意図しない合算を防止。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.1 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.1 - 2026.11.27</div>
                             <h3 className="font-bold text-slate-800 mb-2 underline decoration-blue-200 underline-offset-4 decoration-2">帳票印刷：A4 1枚の帳票が複数枚（白紙ページ含む）で印刷される不具合を修正</h3>
                             <ul className="space-y-2">
                                 {[

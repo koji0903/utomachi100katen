@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { getInvoicePaymentError } from '@/lib/accountingConsistency';
 
 describe('accountingConsistency', () => {
+    it('ID未付与の入金も請求残高に反映する', () => {
+        expect(getInvoicePaymentError(10000, [{ amount: 9000 }], 2000)).not.toBeNull();
+    });
     it('請求残高を超える入金を拒否する', () => {
         expect(getInvoicePaymentError(10000, [{ id: 'p1', amount: 7000 }], 4000))
             .toBe('入金額が請求残高（¥3,000）を上回っています。');

@@ -21,6 +21,7 @@ import { SalesAnalysisTab } from "@/components/SalesAnalysisTab";
 import { NumberInput } from "@/components/NumberInput";
 import { showNotification } from "@/lib/notifications";
 import { syncWithSquare } from "@/lib/square-sync-client";
+import { getSalesTab } from "@/lib/navigation";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
 
 const BRAND = "#b27f79";
@@ -905,20 +906,26 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
 // ─── Daily Log Tab ────────────────────────────────────────────────────────────
 function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, filterDate?: string }) {
 
-    const { sales, unifiedSales, products, brands, retailStores, spotRecipients, dailyReports, dailyWeather, deleteSale, restoreSale, permanentlyDeleteSale, mutateSales, mutateDailyReports, mutateTransactions, mutateTransactionItems } = useStore();
+    const { isLoaded, sales, unifiedSales, products, brands, retailStores, spotRecipients, dailyReports, dailyWeather, deleteSale, restoreSale, permanentlyDeleteSale, mutateSales, mutateDailyReports, mutateTransactions, mutateTransactionItems } = useStore();
 
 
     // Filter controls
-    const [logType, setLogType] = useState<'daily' | 'monthly'>('daily');
+    const [selectedLogType, setLogType] = useState<'daily' | 'monthly'>('daily');
     const [filterStoreId, setFilterStoreId] = useState<string>("");
     const [filterMonth, setFilterMonth] = useState<string>(new Date().toISOString().slice(0, 7));
     const [filterYear, setFilterYear] = useState<string>(new Date().getFullYear().toString());
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
-    const [showTrash, setShowTrash] = useState(false);
-    const [isTransposed, setIsTransposed] = useState(false);
+    const [showSalesTrash, setShowTrash] = useState(false);
+    const [transposeLog, setIsTransposed] = useState(false);
     const [isSyncingSquare, setIsSyncingSquare] = useState(false);
     const searchParams = useSearchParams();
     const highlightId = searchParams.get("id");
+    const isTransposed = !highlightId && transposeLog;
+    const linkedSale = highlightId
+        ? unifiedSales.find(sale => sale.id === highlightId && !sale.isTrashed) ?? sales.find(sale => sale.id === highlightId)
+        : undefined;
+    const logType = linkedSale?.type ?? (filterDate ? 'daily' : selectedLogType);
+    const showTrash = highlightId ? Boolean(linkedSale?.isTrashed) : showSalesTrash;
 
     const handleSquareSync = async () => {
         if (!filterStoreId) return;
@@ -1021,6 +1028,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
 
     // Filter sales to selected logType + selected filters
     const filteredSales = useMemo(() => {
+        if (highlightId) return linkedSale ? [linkedSale] : [];
         const sourceSales = showTrash
             ? sales.filter(s => !!s.isTrashed)
             : unifiedSales.filter(s => !s.isTrashed);
@@ -1047,7 +1055,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                     return p.startsWith(filterYear);
                 }
             });
-    }, [sales, unifiedSales, logType, filterStoreId, filterMonth, filterYear, filterDate, showTrash]);
+    }, [sales, unifiedSales, logType, filterStoreId, filterMonth, filterYear, filterDate, showTrash, highlightId, linkedSale]);
 
     useEffect(() => {
         if (highlightId && filteredSales.length > 0) {
@@ -1186,6 +1194,10 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         return sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3 text-blue-600" /> : <ChevronDown className="w-3 h-3 text-blue-600" />;
     };
 
+    if (highlightId && !linkedSale) {
+        return <p role="status" className="p-6 text-slate-600">{isLoaded ? "指定された売上記録が見つかりません。" : "売上記録を読み込み中…"}</p>;
+    }
+
     if (filteredSales.length === 0 && sales.length === 0) {
         return (
             <div className="flex flex-col items-center justify-center py-24 text-center">
@@ -1283,6 +1295,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
 
                 <button
                     onClick={() => setShowTrash(!showTrash)}
+                    disabled={Boolean(highlightId)}
                     className={`flex items-center gap-2 text-xs font-bold px-4 py-2 rounded-xl transition-all border ${showTrash ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-50 text-slate-500 border-slate-200 hover:border-slate-300'}`}
                 >
                     <Trash2 className="w-4 h-4" />
@@ -1728,10 +1741,21 @@ import { convertToCSV, downloadCSV } from "@/lib/csvUtils";
 // ─── Page ─────────────────────────────────────────────────────────────────────
 function SalesPageContent() {
     const searchParams = useSearchParams();
-    const queryTab = searchParams.get('tab') as 'input' | 'log' | 'analysis' | null;
+    useEffect(() => {
+        if (!checkIsDemoMode()) void apiFetch("/api/amazon/sync", { method: "POST" }).catch(() => {});
+    }, []);
     const filterDate = searchParams.get('date');
+    const highlightId = searchParams.get('id');
+    return <SalesView key={searchParams.toString()} filterDate={filterDate} highlightId={highlightId}
+        initialTab={getSalesTab(searchParams.get('tab'), filterDate, highlightId)} />;
+}
 
-    const [activeTab, setActiveTab] = useState<'input' | 'log' | 'analysis'>(queryTab || 'input');
+function SalesView({ filterDate, highlightId, initialTab }: {
+    filterDate: string | null;
+    highlightId: string | null;
+    initialTab: 'input' | 'log' | 'analysis';
+}) {
+    const [activeTab, setActiveTab] = useState(initialTab);
     const [editingSale, setEditingSale] = useState<Sale | null>(null);
     const { sales, unifiedSales, products, retailStores } = useStore();
 
@@ -1764,17 +1788,6 @@ function SalesPageContent() {
         downloadCSV(csv, `sales_export_${new Date().toISOString().slice(0, 10)}.csv`);
     };
 
-    useEffect(() => {
-        if (queryTab) {
-            setActiveTab(queryTab);
-        }
-        // Amazon同期をバックグラウンドで実行（未認証・デモモード時はスキップ）
-        if (checkIsDemoMode()) return;
-        apiFetch("/api/amazon/sync", { method: "POST" }).catch(() => {
-            // バックグラウンド処理のためサイレント
-        });
-    }, [queryTab]);
-
     // Show success toast from input tab — handled inside SalesInputTab
     const tabs = [
         { id: 'input', label: '売上入力', icon: Save },
@@ -1788,8 +1801,8 @@ function SalesPageContent() {
             <div className="flex flex-wrap justify-between items-center mb-6 gap-4">
                 <div>
                     <div className="flex items-center gap-2 mb-1">
-                        {filterDate && (
-                            <Link href="/sales" className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 transition-colors">
+                        {(filterDate || highlightId) && (
+                            <Link href="/sales?tab=log" aria-label="売上実績一覧に戻る" className="p-1 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 transition-colors">
                                 <ChevronLeft className="w-4 h-4" />
                             </Link>
                         )}
@@ -1812,7 +1825,7 @@ function SalesPageContent() {
             </div>
 
             {/* Tab bar */}
-            {!filterDate && (
+            {!filterDate && !highlightId && (
                 <div className="flex gap-1 p-1 bg-slate-100 rounded-2xl mb-6 w-full sm:w-fit overflow-x-auto">
                     {tabs.map(tab => {
                         const Icon = tab.icon;
@@ -1838,11 +1851,11 @@ function SalesPageContent() {
                     editingSale={editingSale}
                     onClearEdit={() => {
                         setEditingSale(null);
-                        if (filterDate) setActiveTab('log');
+                        if (filterDate || highlightId) setActiveTab('log');
                     }}
                     onEditExisting={(sale) => {
                         setEditingSale(sale);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                 />
             )}
@@ -1852,7 +1865,7 @@ function SalesPageContent() {
                     onEdit={(sale) => {
                         setEditingSale(sale);
                         setActiveTab('input');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                        document.getElementById('main-content')?.scrollTo({ top: 0, behavior: 'smooth' });
                     }}
                 />
             )}

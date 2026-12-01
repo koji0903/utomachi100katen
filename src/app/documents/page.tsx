@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
     FileText, Receipt, Search, Filter, Copy, Eye,
     Pencil, Trash2, CheckCircle2, Clock, ChevronDown,
@@ -152,16 +153,19 @@ function DocumentsPageContent() {
     const [convertingId, setConvertingId] = useState<string | null>(null);
     const [downloadingDoc, setDownloadingDoc] = useState<IssuedDocument | null>(null);
     const [isProxyInvoiceModalOpen, setIsProxyInvoiceModalOpen] = useState(false);
-    const [showTrash, setShowTrash] = useState(false);
-    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [showDocumentTrash, setShowTrash] = useState(false);
+    const [selection, setSelectedIds] = useState<string[]>([]);
     const [isConvertingMultiple, setIsConvertingMultiple] = useState(false);
     const [paymentDoc, setPaymentDoc] = useState<IssuedDocument | null>(null);
     const searchParams = useSearchParams();
     const highlightId = searchParams.get("id");
+    const linkedDocument = highlightId ? issuedDocuments.find(doc => doc.id === highlightId) : undefined;
+    const showTrash = highlightId ? Boolean(linkedDocument?.isTrashed) : showDocumentTrash;
 
     // ── Filter + sort ─────────────────────────────────────────────────────────
     const filtered = useMemo(() => {
         if (!isLoaded) return [];
+        if (highlightId) return linkedDocument ? [linkedDocument] : [];
         const filtered = issuedDocuments
             .filter(d => showTrash ? d.isTrashed : !d.isTrashed)
             .filter(d => filterType === "all" || d.type === filterType)
@@ -186,7 +190,9 @@ function DocumentsPageContent() {
                     : dateA.getTime() - dateB.getTime();
             });
         return filtered;
-    }, [issuedDocuments, filterStatus, filterType, searchQuery, sortDesc, isLoaded, showTrash]);
+    }, [issuedDocuments, filterStatus, filterType, searchQuery, sortDesc, isLoaded, showTrash, highlightId, linkedDocument]);
+    const eligibleIds = filtered.filter(doc => doc.type === 'delivery_note' && !doc.isTrashed).map(doc => doc.id);
+    const selectedIds = selection.filter(id => eligibleIds.includes(id));
 
     useEffect(() => {
         if (highlightId && filtered.length > 0) {
@@ -279,7 +285,6 @@ function DocumentsPageContent() {
     };
 
     const toggleSelectAll = () => {
-        const eligibleIds = filtered.filter(doc => doc.type === 'delivery_note').map(doc => doc.id);
         if (eligibleIds.length > 0 && eligibleIds.every(id => selectedIds.includes(id))) {
             setSelectedIds([]);
         } else {
@@ -288,7 +293,7 @@ function DocumentsPageContent() {
     };
 
     const toggleSelect = (id: string) => {
-        setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]);
+        setSelectedIds(selectedIds.includes(id) ? selectedIds.filter(i => i !== id) : [...selectedIds, id]);
     };
 
 
@@ -301,10 +306,12 @@ function DocumentsPageContent() {
                 <div>
                     <h1 className="text-2xl font-bold text-slate-900 tracking-tight">帳票アーカイブ</h1>
                     <p className="text-slate-500 mt-1 text-sm">発行済み・下書きの帳票を一元管理</p>
+                    {highlightId && <Link href="/documents" className="text-sm font-bold text-blue-700 hover:underline">帳票一覧に戻る</Link>}
                 </div>
                 <div className="flex gap-2">
                     <button
                         onClick={() => setShowTrash(!showTrash)}
+                        disabled={Boolean(highlightId)}
                         className={`flex items-center gap-2 px-4 py-2.5 text-sm font-bold rounded-xl shadow-sm transition-all border ${showTrash ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'}`}
                     >
                         <Trash2 className="w-4 h-4" />
@@ -453,7 +460,7 @@ function DocumentsPageContent() {
                     <div className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4" style={{ backgroundColor: showTrash ? '#fff7ed' : BRAND_LIGHT }}>
                         {showTrash ? <Trash2 className="w-8 h-8 text-amber-500" /> : <FileText className="w-8 h-8" style={{ color: BRAND }} />}
                     </div>
-                    <h3 className="font-bold text-slate-700 mb-1">{showTrash ? "ゴミ箱は空です" : "帳票がありません"}</h3>
+                    <h3 className="font-bold text-slate-700 mb-1">{highlightId ? "指定された帳票が見つかりません" : showTrash ? "ゴミ箱は空です" : "帳票がありません"}</h3>
                     <p className="text-sm text-slate-400 mb-4">{showTrash ? "削除された帳票はありません" : "「新規帳票を作成」から最初の帳票を発行してください"}</p>
                     {!showTrash && (
                         <button onClick={() => setShowNewModal(true)}
@@ -472,7 +479,8 @@ function DocumentsPageContent() {
                                     <th className="px-4 py-3 text-center w-10">
                                         <input
                                             type="checkbox"
-                                            checked={filtered.some(doc => doc.type === 'delivery_note') && filtered.filter(doc => doc.type === 'delivery_note').every(doc => selectedIds.includes(doc.id))}
+                                            checked={eligibleIds.length > 0 && eligibleIds.length === selectedIds.length}
+                                            disabled={eligibleIds.length === 0}
                                             onChange={toggleSelectAll}
                                             className="rounded border-slate-300 text-rose-600 focus:ring-rose-500"
                                         />
@@ -505,7 +513,7 @@ function DocumentsPageContent() {
                                                 type="checkbox"
                                                 checked={selectedIds.includes(doc.id)}
                                                 onChange={() => toggleSelect(doc.id)}
-                                                disabled={doc.type !== 'delivery_note'}
+                                                disabled={!eligibleIds.includes(doc.id)}
                                                 title={doc.type === 'delivery_note' ? '合算請求書の対象に選択' : '合算請求書は納品書のみ選択できます'}
                                                 className="rounded border-slate-300 text-rose-600 focus:ring-rose-500 disabled:opacity-20 disabled:cursor-not-allowed"
                                             />

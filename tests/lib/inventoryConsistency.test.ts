@@ -7,11 +7,24 @@ import {
     getPersistedDeliveryNoteInventoryEffects,
     getPurchaseInventoryEffects,
     getSaleInventoryEffects,
+    getUpdatedSaleInventoryEffects,
     mergePurchaseItemUpdate,
     normalizeSaleTotals,
 } from "@/lib/inventoryConsistency";
 
 describe("inventoryConsistency", () => {
+    it("数量と店舗が同じ売上の編集では登録時の構成品出庫を保持する", () => {
+        const previous = {
+            storeId: "shop",
+            items: [{ productId: "set", quantity: 2 }],
+            inventoryEffects: [{ scope: "main" as const, productId: "old-component", quantity: -2 }],
+        };
+        const products = [{ id: "set", isComposite: true, components: [{ productId: "new-component", quantity: 1 }] }];
+        const edited = { storeId: "shop", items: [{ productId: "set", quantity: 2 }] };
+        expect(getUpdatedSaleInventoryEffects(previous, edited, products, [])).toEqual(previous.inventoryEffects);
+        expect(getUpdatedSaleInventoryEffects(previous, { ...edited, items: [{ productId: "set", quantity: 3 }] }, products, []))
+            .toMatchObject([{ productId: "new-component", quantity: -3 }]);
+    });
     it("納品書は下書きでは在庫を動かさず、発行時だけ出庫する", () => {
         const base = {
             type: "delivery_note",
