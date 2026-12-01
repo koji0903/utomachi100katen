@@ -1,6 +1,8 @@
 // src/components/Expenses/ExpenseReportModal.tsx
 "use client";
 
+import { formatDateYmd } from "@/lib/salesCockpitUtils";
+import { isOperatingExpense } from "@/lib/accountingConsistency";
 import { useState } from "react";
 import { X, Download, Mail, Loader2, Calendar, FileText, CheckCircle2 } from "lucide-react";
 import { useStore } from "@/lib/store";
@@ -15,8 +17,8 @@ interface ExpenseReportModalProps {
 
 export function ExpenseReportModal({ isOpen, onClose }: ExpenseReportModalProps) {
     const { expenses, companySettings } = useStore();
-    const [startDate, setStartDate] = useState(new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10));
-    const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+    const [startDate, setStartDate] = useState(() => formatDateYmd(new Date()).slice(0, 7) + "-01");
+    const [endDate, setEndDate] = useState(() => formatDateYmd(new Date()));
     const [isGenerating, setIsGenerating] = useState(false);
     const [isSending, setIsSending] = useState(false);
     const [receiptEmail, setReceiptEmail] = useState("utomachi2024@gmail.com");
@@ -24,7 +26,7 @@ export function ExpenseReportModal({ isOpen, onClose }: ExpenseReportModalProps)
     if (!isOpen) return null;
 
     const filteredExpenses = expenses
-        .filter(e => !e.isTrashed)
+        .filter(isOperatingExpense)
         .filter(e => e.date >= startDate && e.date <= endDate)
         .sort((a, b) => a.date.localeCompare(b.date));
 

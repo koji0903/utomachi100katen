@@ -11,10 +11,15 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.3";
-export const RELEASE_DATE = "2026.12.01";
+export const CURRENT_VERSION = "v1.34.4";
+export const RELEASE_DATE = "2026.12.02";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    {
+        name: "売上分析・月次損益の集計",
+        description: "納品書から請求書への売上引継ぎ、0円明細、店舗ごとのグラフ表示、営業経費と資金移動の区別を修正。月次損益に伝票合計・記録済み手数料・売上原価を反映します。",
+        status: "completed"
+    },
     {
         name: "在庫・帳票・入金の整合性",
         description: "伝票の同時操作による在庫の二重反映や過入金を防止。卸日報と売上、請求書と入金記録を連動して保存・復元します。",

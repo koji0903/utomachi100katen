@@ -64,8 +64,8 @@ export default function StockConversionPage() {
                 const outputProduct = products.find(p => p.id === outputProductId);
                 const HOURLY_LABOR_WAGE = 1200;
                 const MINUTE_LABOR_WAGE = 20;
-                const s = outputProduct?.standardSellingPrice || outputProduct?.sellingPrice || 0;
-                const v = outputProduct?.standardVariableCost || outputProduct?.costPrice || 0;
+                const s = outputProduct?.standardSellingPrice ?? outputProduct?.sellingPrice ?? 0;
+                const v = outputProduct?.standardVariableCost ?? outputProduct?.costPrice ?? 0;
                 const totalMq = (s - v) * outputQty;
                 const estLaborCost = workMinutes * MINUTE_LABOR_WAGE;
                 const sessionMqPerHour = Math.round(totalMq / (workMinutes / 60));

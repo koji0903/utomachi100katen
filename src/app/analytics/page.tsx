@@ -1,5 +1,6 @@
 "use client";
 
+import { isOperatingExpense, saleLineAmount } from "@/lib/accountingConsistency";
 import { useState, useMemo } from "react";
 import { useStore } from "@/lib/store";
 import { DocumentPreviewModal } from "@/components/DocumentPreviewModal";
@@ -65,7 +66,7 @@ export default function AnalyticsPage() {
     // Filter expenses by period
     const periodExpenses = useMemo(() => {
         if (!expenses) return [];
-        const baseExpenses = expenses.filter(e => !e.isTrashed);
+        const baseExpenses = expenses.filter(isOperatingExpense);
         if (viewMode === "monthly") {
             return baseExpenses.filter(e => e.date.startsWith(selectedYear));
         } else {
@@ -84,7 +85,6 @@ export default function AnalyticsPage() {
 
         // 一般経費合計（補充は経費から除外）
         const totalExpenses = periodExpenses
-            .filter(e => !e.type || e.type === '支払' || e.type === '移管')
             .reduce((sum, e) => sum + e.amount, 0);
 
         const grossProfit = totalRevenue - totalCOGS;
@@ -129,7 +129,6 @@ export default function AnalyticsPage() {
 
         // 経費をバケットに分配
         for (const exp of periodExpenses) {
-            if (exp.type === '補充') continue;
             const key = viewMode === "monthly" ? exp.date.slice(0, 7) : exp.date.slice(0, 10);
             if (buckets[key]) {
                 buckets[key].expenses += exp.amount;
@@ -184,7 +183,7 @@ export default function AnalyticsPage() {
                         revenue: 0
                     };
                 }
-                productStats[item.productId].revenue += item.subtotal;
+                productStats[item.productId].revenue += saleLineAmount(item);
             });
         });
 
@@ -207,7 +206,6 @@ export default function AnalyticsPage() {
     const expensePieData = useMemo(() => {
         const map: Record<string, number> = {};
         for (const exp of periodExpenses) {
-            if (exp.type === '補充') continue;
             const cat = exp.category || 'その他';
             map[cat] = (map[cat] || 0) + exp.amount;
         }
@@ -278,8 +276,8 @@ export default function AnalyticsPage() {
 
                 const itemCOGS = (productCostMap[item.productId] ?? 0) * item.quantity;
 
-                map[brandId].revenue += item.subtotal;
-                map[brandId].grossProfit += (item.subtotal - itemCOGS);
+                map[brandId].revenue += saleLineAmount(item);
+                map[brandId].grossProfit += (saleLineAmount(item) - itemCOGS);
                 map[brandId].netProfit += item.netProfit;
             }
         }
@@ -339,7 +337,6 @@ export default function AnalyticsPage() {
             }
             
             for (const exp of periodExpenses) {
-                if (exp.type === '補充') continue;
                 const key = exp.date.slice(0, 7);
                 if (buckets[key]) {
                     buckets[key].expenses += exp.amount;
@@ -463,8 +460,8 @@ export default function AnalyticsPage() {
 
         const totalProducedMq = periodWorkLogs.reduce((acc, w) => {
             const p = products.find(prod => prod.id === w.relatedProductId);
-            const s = p?.standardSellingPrice || p?.sellingPrice || 0;
-            const v = p?.standardVariableCost || p?.costPrice || 0;
+            const s = p?.standardSellingPrice ?? p?.sellingPrice ?? 0;
+            const v = p?.standardVariableCost ?? p?.costPrice ?? 0;
             const mq = s - v;
             return acc + (mq * (w.producedQuantity || 0));
         }, 0);

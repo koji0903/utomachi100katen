@@ -1,5 +1,6 @@
 "use client";
 
+import { saleLineAmount } from "@/lib/accountingConsistency";
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { 
@@ -64,13 +65,12 @@ export default function OrdersPage() {
 
             const calculatedItems = (sale.items || []).map(item => {
                 const product = products.find(p => p.id === item.productId);
-                const stdSelling = product?.standardSellingPrice || product?.sellingPrice || 0;
-                const stdVarCost = product?.standardVariableCost || product?.costPrice || 0;
+                const stdSelling = product?.standardSellingPrice ?? product?.sellingPrice ?? 0;
+                const stdVarCost = product?.standardVariableCost ?? product?.costPrice ?? 0;
 
-                const price = item.priceAtSale || stdSelling;
                 const qty = item.quantity || 0;
-                const subtotal = item.subtotal || (qty * price);
-                const itemVarCost = qty * stdVarCost;
+                const subtotal = saleLineAmount(item, stdSelling);
+                const itemVarCost = item.variableCostAmount ?? (qty * stdVarCost);
                 const itemMq = subtotal - itemVarCost;
                 const itemMqRate = subtotal > 0 ? parseFloat(((itemMq / subtotal) * 100).toFixed(1)) : 0;
 
@@ -113,7 +113,7 @@ export default function OrdersPage() {
                 }
             }
 
-            const totalSales = sale.totalAmount || itemsGrossAmount;
+            const totalSales = sale.totalAmount ?? itemsGrossAmount;
             const totalVariableCost = itemsTotalVarCost + commission + shipping + platform + packaging;
             const overallMq = totalSales - totalVariableCost;
             const overallMqRate = totalSales > 0 ? parseFloat(((overallMq / totalSales) * 100).toFixed(1)) : 0;
@@ -167,13 +167,13 @@ export default function OrdersPage() {
         if (!selectedSaleForMqEdit) return;
         setIsSavingMq(true);
         try {
-            if (selectedSaleForMqEdit.isInvoice) {
+            if (selectedSaleForMqEdit.isInvoice || selectedSaleForMqEdit.isDeliveryNote) {
                 await updateIssuedDocument(selectedSaleForMqEdit.id, {
                     salesChannel: editMqChannel,
                     shippingCost: editMqShipping,
                     platformFee: editMqPlatform,
                     packagingCost: editMqPackaging
-                } as any);
+                });
             } else {
                 await updateSale(selectedSaleForMqEdit.id, {
                     salesChannel: editMqChannel,
@@ -506,9 +506,9 @@ export default function OrdersPage() {
                                                         <Edit2 className="w-3.5 h-3.5" />
                                                     </button>
                                                     <Link
-                                                        href={(sale as any).isInvoice ? `/documents?id=${sale.id}` : `/sales?id=${sale.id}`}
+                                                        href={((sale as any).isInvoice || (sale as any).isDeliveryNote) ? `/documents?id=${sale.id}` : `/sales?id=${sale.id}`}
                                                         className="p-1.5 bg-slate-50 text-slate-650 rounded-lg hover:bg-slate-100 transition-colors"
-                                                        title={(sale as any).isInvoice ? "請求書管理で確認・編集" : "売上管理で数量・商品を編集"}
+                                                        title={((sale as any).isInvoice || (sale as any).isDeliveryNote) ? "帳票管理で確認・編集" : "売上管理で数量・商品を編集"}
                                                     >
                                                         <ArrowLeft className="w-3.5 h-3.5 rotate-180" />
                                                     </Link>

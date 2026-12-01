@@ -1,4 +1,5 @@
 // src/lib/reportUtils.ts
+import { isOperatingExpense, saleLineAmount } from "@/lib/accountingConsistency";
 import { Sale, Product, RetailStore, DailyReport, SpotRecipient } from "./store";
 import { Expense } from "./types/expense";
 
@@ -188,6 +189,8 @@ export interface MonthlySalesReportData {
     grandTotalQuantity: number;
     
     // 【NEW】損益関連フィールドの追加
+    totalCost: number;
+    totalCommissions: number;
     totalExpenses: number;
     expenseDetails: { category: string; amount: number }[];
     netProfit: number;
@@ -210,6 +213,8 @@ export function generateMonthlySalesReport(
         storeTotalQuantity: number;
     }> = {};
 
+    let totalCost = 0;
+    let totalCommissions = 0;
     monthSales.forEach(sale => {
         const store = retailStores.find(rs => rs.id === sale.storeId);
         const spot = !store ? spotRecipients.find(sr => sr.id === sale.storeId) : null;
@@ -220,8 +225,11 @@ export function generateMonthlySalesReport(
             storeMap[storeId] = { storeName, items: {}, storeTotalAmount: 0, storeTotalQuantity: 0 };
         }
 
+        storeMap[storeId].storeTotalAmount += sale.totalAmount;
+        totalCommissions += sale.totalCommission;
         sale.items.forEach(item => {
             const product = products.find(p => p.id === item.productId);
+            totalCost += item.quantity * (product?.costPrice ?? 0);
             const productId = item.productId;
             const productName = product ? `${product.name}${product.variantName ? " " + product.variantName : ""}` : "未知の商品";
 
@@ -230,8 +238,7 @@ export function generateMonthlySalesReport(
             }
 
             storeMap[storeId].items[productId].quantity += item.quantity;
-            storeMap[storeId].items[productId].amount += item.subtotal;
-            storeMap[storeId].storeTotalAmount += item.subtotal;
+            storeMap[storeId].items[productId].amount += saleLineAmount(item);
             storeMap[storeId].storeTotalQuantity += item.quantity;
         });
     });
@@ -255,9 +262,7 @@ export function generateMonthlySalesReport(
     // 【NEW】経費集計ロジックの組み込み
     const monthExpenses = expenses.filter(e => 
         (e.date || '').startsWith(targetMonth) && 
-        !e.isTrashed && 
-        e.type !== "補充" && 
-        e.type !== "移管"
+        isOperatingExpense(e)
     );
     const totalExpenses = monthExpenses.reduce((sum, e) => sum + e.amount, 0);
 
@@ -271,23 +276,15 @@ export function generateMonthlySalesReport(
         .map(([category, amount]) => ({ category, amount }))
         .sort((a, b) => b.amount - a.amount);
 
-    // 各店舗の委託手数料（または手数料率）を引いて最終純利益を計算
-    let totalCommissions = 0;
-    totals.forEach(store => {
-        const storeObj = retailStores.find(rs => rs.id === store.storeId);
-        if (storeObj && storeObj.commissionRate) {
-            const commission = store.storeTotalAmount * (storeObj.commissionRate / 100);
-            totalCommissions += commission;
-        }
-    });
-
-    const netProfit = grandTotalAmount - totalCommissions - totalExpenses;
+    const netProfit = grandTotalAmount - totalCommissions - totalCost - totalExpenses;
 
     return {
         month: targetMonth,
         totals,
         grandTotalAmount,
         grandTotalQuantity,
+        totalCost,
+        totalCommissions,
         totalExpenses,
         expenseDetails,
         netProfit

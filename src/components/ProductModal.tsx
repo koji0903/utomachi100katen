@@ -141,8 +141,8 @@ export function ProductModal({ isOpen, onClose, initialData }: ProductModalProps
                 squareVariantId: initialData.squareVariantId || "",
                 squareSyncEnabled: initialData.squareSyncEnabled || false,
                 // MQ Fields
-                standardSellingPrice: initialData.standardSellingPrice || initialData.sellingPrice || 0,
-                standardVariableCost: initialData.standardVariableCost || initialData.costPrice || 0,
+                standardSellingPrice: initialData.standardSellingPrice ?? initialData.sellingPrice ?? 0,
+                standardVariableCost: initialData.standardVariableCost ?? initialData.costPrice ?? 0,
                 standardWorkMinutes: initialData.standardWorkMinutes || 0,
                 productCategory: initialData.productCategory || "加工品",
                 isMqTarget: initialData.isMqTarget ?? true,

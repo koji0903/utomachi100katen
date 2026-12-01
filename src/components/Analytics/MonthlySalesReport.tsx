@@ -3,6 +3,7 @@
 import { useState, useRef } from "react";
 import { FileText, RefreshCw, Loader2, Mail } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { formatDateYmd } from "@/lib/salesCockpitUtils";
 import { generateMonthlySalesReport, MonthlySalesReportData } from "@/lib/reportUtils";
 import { downloadPdfFromElement, getPdfBase64FromElement } from "@/lib/pdfGenerator";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
@@ -11,22 +12,15 @@ export function MonthlySalesReport() {
     const { products, retailStores, unifiedSales, spotRecipients, expenses, isLoaded } = useStore();
     
     // Monthly Report State
-    const [reportMonth, setReportMonth] = useState(new Date().toISOString().slice(0, 7));
+    const [reportMonth, setReportMonth] = useState(() => formatDateYmd(new Date()).slice(0, 7));
     const [monthlyReportData, setMonthlyReportData] = useState<MonthlySalesReportData | null>(null);
-    const [isGenerating, setIsGenerating] = useState(false);
     const [isExportingPdf, setIsExportingPdf] = useState(false);
     const [recipientEmail, setRecipientEmail] = useState("info@matching-k.jp");
     const [isSendingEmail, setIsSendingEmail] = useState(false);
     const reportRef = useRef<HTMLDivElement>(null);
 
     const handleGenerateMonthlyReport = () => {
-        setIsGenerating(true);
-        // Simulate a small delay for better UX
-        setTimeout(() => {
-            const data = generateMonthlySalesReport(reportMonth, unifiedSales, products, retailStores, spotRecipients, expenses);
-            setMonthlyReportData(data);
-            setIsGenerating(false);
-        }, 600);
+        setMonthlyReportData(generateMonthlySalesReport(reportMonth, unifiedSales, products, retailStores, spotRecipients, expenses));
     };
 
     const handleDownloadPdf = async () => {
@@ -110,21 +104,17 @@ export function MonthlySalesReport() {
                         <input
                             type="month"
                             value={reportMonth}
-                            onChange={(e) => setReportMonth(e.target.value)}
+                            onChange={(e) => { setReportMonth(e.target.value); setMonthlyReportData(null); }}
                             className="w-full bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all uppercase"
                         />
                     </div>
                     <div className="flex items-end">
                         <button
                             onClick={handleGenerateMonthlyReport}
-                            disabled={isGenerating}
+                            disabled={!reportMonth || !isLoaded}
                             className="w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold rounded-2xl shadow-lg shadow-indigo-200 active:scale-95 transition-all text-sm h-[46px]"
                         >
-                            {isGenerating ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                            ) : (
-                                <RefreshCw className="w-4 h-4" />
-                            )}
+                            <RefreshCw className="w-4 h-4" />
                             月次レポートを出力
                         </button>
                     </div>
@@ -144,20 +134,19 @@ export function MonthlySalesReport() {
                                 <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '8px', marginBottom: '12px' }}>
                                     <h4 style={{ fontSize: '14px', fontWeight: 'bold', color: '#475569', margin: '0' }}>【損益総合サマリ】</h4>
                                 </div>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '10px', marginBottom: '20px' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '10px', marginBottom: '20px' }}>
                                     <div style={{ backgroundColor: '#f5f7ff', border: '1.5px solid #e0e7ff', borderRadius: '12px', padding: '12px' }}>
                                         <p style={{ fontSize: '9px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6366f1', marginBottom: '4px', margin: '0' }}>合計売上</p>
                                         <p style={{ fontSize: '16px', fontWeight: '900', color: '#1e1b4b', margin: '0' }}>¥{monthlyReportData.grandTotalAmount.toLocaleString()}</p>
                                     </div>
+                                    <div style={{ backgroundColor: '#f8fafc', borderRadius: '12px', padding: '12px' }}>
+                                        <p style={{ fontSize: '9px', fontWeight: 'bold', margin: 0 }}>売上原価</p>
+                                        <p style={{ fontSize: '16px', fontWeight: '900', margin: 0 }}>¥{monthlyReportData.totalCost.toLocaleString()}</p>
+                                    </div>
                                     <div style={{ backgroundColor: '#fff7ed', border: '1.5px solid #ffedd5', borderRadius: '12px', padding: '12px' }}>
                                         <p style={{ fontSize: '9px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#ea580c', marginBottom: '4px', margin: '0' }}>委託手数料</p>
                                         <p style={{ fontSize: '16px', fontWeight: '900', color: '#9a3412', margin: '0' }}>
-                                            ¥{(
-                                                monthlyReportData.totals.reduce((sum, store) => {
-                                                    const storeObj = retailStores.find(rs => rs.id === store.storeId);
-                                                    return sum + (storeObj?.commissionRate ? store.storeTotalAmount * (storeObj.commissionRate / 100) : 0);
-                                                }, 0)
-                                            ).toLocaleString()}
+                                            ¥{monthlyReportData.totalCommissions.toLocaleString()}
                                         </p>
                                     </div>
                                     <div style={{ backgroundColor: '#fef2f2', border: '1.5px solid #fee2e2', borderRadius: '12px', padding: '12px' }}>

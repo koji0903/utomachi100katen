@@ -229,6 +229,27 @@ describe("salesCockpitUtils", () => {
         expect(store1Result.top5Items[0].qty).toBe(3);
     });
 
+    it("同名店舗と7位以下の店舗を単独表示でき、その他店舗と月合計も保持する", () => {
+        const stores = Array.from({ length: 8 }, (_, i) => ({ ...mockStores[0], id: String(i), name: "合計" }));
+        const sales = stores.map((st, i) => ({ ...mockSales[0], storeId: st.id, totalAmount: i + 1 }));
+        const monthly = aggregateMonthlyStoreSales(sales, stores, [], 6, baseDate);
+        const row = monthly.chartData.at(-1)!;
+        expect(row.合計).toBe(36);
+        expect(row.その他店舗).toBe(3);
+        for (const store of monthly.storePerformance) expect(row[store.chartKey]).toBe(store.curAmt);
+    });
+
+    it("商品名と売上額の見出しが一致しても、0円明細と販売個数を別々に表示する", () => {
+        const products = mockProducts.map(p => ({ ...p, name: "売上額", variantName: "" }));
+        const items = products.slice(0, 2).map((p, i) => ({
+            ...mockSales[0].items[0], productId: p.id, quantity: i + 1, subtotal: 0,
+        }));
+        const sale = { ...mockSales[0], period: formatDateYmd(baseDate), totalAmount: 0, items };
+        const day = aggregateStoreDailySales([sale], "ALL", 7, products, baseDate);
+        expect(day.sortedItems.map(p => p.amount)).toEqual([0, 0]);
+        expect(day.chartData.at(-1)).toMatchObject({ 売上額: 0, "product-prod-1": 1, "product-prod-2": 2 });
+    });
+
     it("aggregateMonthlyStoreSales が過去6ヶ月の店舗別月次推移を算出する", () => {
         const monthly = aggregateMonthlyStoreSales(mockSales, mockStores, mockSpots, 6, baseDate);
         expect(monthly.chartData.length).toBe(6);

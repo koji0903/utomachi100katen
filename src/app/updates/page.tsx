@@ -110,11 +110,25 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.3 */}
+                    {/* v1.34.4 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">売上分析と月次損益レポートの集計を修正</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>納品書の売上を請求書の発行まで保持。同額の売上照合では取引IDを優先し、帳票に登録した販売チャネル・送料・手数料・梱包費を受注管理に反映。</li>
+                                <li>0円の売上明細を保持し、同名の商品・店舗・ブランドを別々に集計。月次グラフで7位以下の店舗も個別表示。</li>
+                                <li>小口現金の補充と銀行への移管を営業経費から除外し、月次損益に伝票合計・記録済み手数料・売上原価を反映。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.3 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.3 - 2026.12.01</div>
                             <h3 className="font-bold text-slate-800 mb-2">在庫・帳票・入金の保存処理を改善</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>同じ伝票を別の端末で操作したときも最新の保存内容を基準に、在庫と履歴を一体で更新。</li>

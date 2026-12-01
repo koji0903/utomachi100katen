@@ -51,7 +51,7 @@ export function ExecutiveSalesCockpit() {
     const [selectedStoreId, setSelectedStoreId] = useState<string>("ALL");
     const [storePeriodDays, setStorePeriodDays] = useState<CockpitPeriodDays>(7);
 
-    // 店舗毎・月次推移ビュー用フィルタ ("ALL" または 特定の店舗名)
+    // 店舗毎・月次推移ビュー用フィルタ ("ALL" または 店舗の系列キー)
     const [monthlySelectedStore, setMonthlySelectedStore] = useState<string>("ALL");
 
     // 商品別ビュー用フィルタ (7日 / 30日 / 90日 / 360日)
@@ -123,10 +123,11 @@ export function ExecutiveSalesCockpit() {
         return aggregateMonthlyStoreSales(unifiedSales, retailStores, spotRecipients, 6);
     }, [unifiedSales, retailStores, spotRecipients]);
 
+    const monthlyStoreName = monthlyViewData.storePerformance.find(st => st.chartKey === monthlySelectedStore)?.name ?? monthlySelectedStore;
     const selectedMonthlyStoreColor = useMemo(() => {
         if (monthlySelectedStore === "ALL") return "#2563eb";
         if (monthlySelectedStore === "その他店舗") return "#94a3b8";
-        const idx = monthlyViewData.mainStores.findIndex(st => st.name === monthlySelectedStore);
+        const idx = monthlyViewData.mainStores.findIndex(st => st.chartKey === monthlySelectedStore);
         return idx >= 0 ? PALETTE[idx % PALETTE.length] : "#2563eb";
     }, [monthlySelectedStore, monthlyViewData.mainStores]);
 
@@ -659,7 +660,8 @@ export function ExecutiveSalesCockpit() {
                                             <Line
                                                 key={item.productId}
                                                 type="monotone"
-                                                dataKey={item.productName}
+                                                name={item.productName}
+                                                dataKey={`product-${item.productId}`}
                                                 stroke={PALETTE[idx % PALETTE.length]}
                                                 strokeWidth={2.5}
                                                 dot={storePeriodDays <= 30 ? { r: 2.5 } : false}
@@ -755,7 +757,7 @@ export function ExecutiveSalesCockpit() {
                                     <Layers className="w-4 h-4 text-blue-600" />
                                     {monthlySelectedStore === "ALL"
                                         ? "店舗別の月次売上推移（過去6ヶ月・積み上げ比較）"
-                                        : `「${monthlySelectedStore}」月次売上推移（過去6ヶ月・単独表示）`}
+                                        : `「${monthlyStoreName}」月次売上推移（過去6ヶ月・単独表示）`}
                                 </h3>
                                 <p className="text-[11px] text-slate-400 font-medium mt-0.5">
                                     {monthlySelectedStore === "ALL"
@@ -773,8 +775,8 @@ export function ExecutiveSalesCockpit() {
                                     className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                                 >
                                     <option value="ALL">全店舗（積み上げ比較）</option>
-                                    {monthlyViewData.mainStores.map(st => (
-                                        <option key={st.id} value={st.name}>
+                                    {monthlyViewData.storePerformance.map(st => (
+                                        <option key={st.id} value={st.chartKey}>
                                             {st.name}（単独表示）
                                         </option>
                                     ))}
@@ -808,13 +810,13 @@ export function ExecutiveSalesCockpit() {
                                 全店舗（積み上げ）
                             </button>
                             {monthlyViewData.mainStores.map((st, idx) => {
-                                const isSelected = monthlySelectedStore === st.name;
+                                const isSelected = monthlySelectedStore === st.chartKey;
                                 const color = PALETTE[idx % PALETTE.length];
                                 return (
                                     <button
                                         key={st.id}
                                         type="button"
-                                        onClick={() => setMonthlySelectedStore(prev => prev === st.name ? "ALL" : st.name)}
+                                        onClick={() => setMonthlySelectedStore(prev => prev === st.chartKey ? "ALL" : st.chartKey)}
                                         className={`px-3 py-1 rounded-full text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 border ${
                                             isSelected
                                                 ? "border-transparent text-white shadow-xs font-black"
@@ -871,7 +873,8 @@ export function ExecutiveSalesCockpit() {
                                             {monthlyViewData.mainStores.map((st, idx) => (
                                                 <Bar
                                                     key={st.id}
-                                                    dataKey={st.name}
+                                                    name={st.name}
+                                                    dataKey={st.chartKey}
                                                     stackId="a"
                                                     fill={PALETTE[idx % PALETTE.length]}
                                                 />
@@ -885,7 +888,7 @@ export function ExecutiveSalesCockpit() {
                                             dataKey={monthlySelectedStore}
                                             fill={selectedMonthlyStoreColor}
                                             radius={[6, 6, 0, 0]}
-                                            name={monthlySelectedStore}
+                                            name={monthlyStoreName}
                                         />
                                     )}
                                 </BarChart>
@@ -895,7 +898,7 @@ export function ExecutiveSalesCockpit() {
                         <div className="text-[10px] text-slate-400 font-medium flex items-center justify-between border-t border-slate-100 pt-2">
                             <span>※ グラフの凡例（レジェンド）または上部ボタンをクリックすると、該当店舗単独の棒グラフに切り替わります。</span>
                             {monthlySelectedStore !== "ALL" && (
-                                <span className="font-bold text-blue-600">現在「{monthlySelectedStore}」単独表示中</span>
+                                <span className="font-bold text-blue-600">現在「{monthlyStoreName}」単独表示中</span>
                             )}
                         </div>
                     </div>
@@ -923,11 +926,11 @@ export function ExecutiveSalesCockpit() {
                                 </thead>
                                 <tbody className="divide-y divide-slate-100 font-medium">
                                     {monthlyViewData.storePerformance.map((st, idx) => {
-                                        const isSelected = monthlySelectedStore === st.name;
+                                        const isSelected = monthlySelectedStore === st.chartKey;
                                         return (
                                             <tr
                                                 key={st.id}
-                                                onClick={() => setMonthlySelectedStore(prev => prev === st.name ? "ALL" : st.name)}
+                                                onClick={() => setMonthlySelectedStore(prev => prev === st.chartKey ? "ALL" : st.chartKey)}
                                                 className={`cursor-pointer transition-colors ${
                                                     isSelected ? "bg-blue-50/80 font-bold" : "hover:bg-slate-50/60"
                                                 }`}
@@ -976,7 +979,7 @@ export function ExecutiveSalesCockpit() {
                                                         type="button"
                                                         onClick={(e) => {
                                                             e.stopPropagation();
-                                                            setMonthlySelectedStore(prev => prev === st.name ? "ALL" : st.name);
+                                                            setMonthlySelectedStore(prev => prev === st.chartKey ? "ALL" : st.chartKey);
                                                         }}
                                                         className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors ${
                                                             isSelected
@@ -1433,7 +1436,7 @@ export function ExecutiveSalesCockpit() {
                                         <Line
                                             key={tb.id}
                                             type="monotone"
-                                            dataKey={tb.name}
+                                            dataKey={`brand-${tb.id}`}
                                             stroke={tb.color}
                                             strokeWidth={1.5}
                                             dot={false}

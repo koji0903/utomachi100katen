@@ -60,8 +60,8 @@ export default function WorkLogsPage() {
     // Live calculations for the work log entry
     const logCalculation = useMemo(() => {
         const selectedProd = products.find(p => p.id === formData.relatedProductId);
-        const s = selectedProd?.standardSellingPrice || selectedProd?.sellingPrice || 0;
-        const v = selectedProd?.standardVariableCost || selectedProd?.costPrice || 0;
+        const s = selectedProd?.standardSellingPrice ?? selectedProd?.sellingPrice ?? 0;
+        const v = selectedProd?.standardVariableCost ?? selectedProd?.costPrice ?? 0;
         
         // Standard marginal profit (MQ) per unit
         const unitMq = s - v;

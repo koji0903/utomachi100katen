@@ -1,3 +1,4 @@
+import { saleLineAmount } from "./accountingConsistency";
 export type InventoryEffect = {
     scope: "main" | "store";
     productId: string;
@@ -80,6 +81,7 @@ type SaleTotalsLike = {
     items?: Array<{
         quantity?: number;
         subtotal?: number;
+        priceAtSale?: number;
         commission?: number;
         netProfit?: number;
     }>;
@@ -299,10 +301,10 @@ export function normalizeSaleTotals<T extends SaleTotalsLike>(sale: T): T & Requ
 >> {
     const items = sale.items || [];
     const totalQuantity = sale.totalQuantity ?? items.reduce((sum, item) => sum + (item.quantity || 0), 0);
-    const totalAmount = sale.totalAmount ?? items.reduce((sum, item) => sum + (item.subtotal || 0), 0);
+    const totalAmount = sale.totalAmount ?? items.reduce((sum, item) => sum + saleLineAmount(item), 0);
     const totalCommission = sale.totalCommission ?? items.reduce((sum, item) => sum + (item.commission || 0), 0);
     const totalNetProfit = sale.totalNetProfit ?? items.reduce(
-        (sum, item) => sum + (item.netProfit ?? ((item.subtotal || 0) - (item.commission || 0))),
+        (sum, item) => sum + (item.netProfit ?? (saleLineAmount(item) - (item.commission || 0))),
         0,
     );
 

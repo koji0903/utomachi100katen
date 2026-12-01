@@ -43,7 +43,7 @@ const cleanObject = (obj: any) => {
     return newObj;
 };
 import { applyRounding, type RoundingMode } from "@/lib/taxUtils";
-import { getInvoicePaymentError, getTransactionPaymentSummary } from "@/lib/accountingConsistency";
+import { findManualSaleMatch, getSalesDocuments, getInvoicePaymentError, getTransactionPaymentSummary } from "@/lib/accountingConsistency";
 import type { PrintArchive, PrintArchiveHistory } from "./types/printArchive";
 import type { Expense, ExpenseCategory, PaymentMethod } from "./types/expense";
 
@@ -417,7 +417,7 @@ export interface InvoiceAdjustment {
 }
 
 // ─── 発行済み帳票レコード ───────────────────────────────────────────────
-export interface IssuedDocument extends BaseEntity {
+export interface IssuedDocument extends BaseEntity, Pick<Sale, "salesChannel" | "shippingCost" | "platformFee" | "packagingCost"> {
     id: string;
     type: 'estimate' | 'delivery_note' | 'payment_summary' | 'invoice' | 'receipt' | 'proxy_invoice';
     docNumber: string;          // "EST-2026-001", "DN-2026-001", "INV-2026-001", "RC-2026-001" or branch variants
@@ -3121,20 +3121,7 @@ export function useStore() {
     const unifiedSales = useMemo(() => {
         const manualSales = sales.filter(s => !s.isTrashed);
 
-        // 1. 請求書に紐付いている納品書を特定（二重計上防止）
-        const invoicedDocIds = new Set(
-            issuedDocuments
-                .filter(d => d.type === 'invoice' && !d.isTrashed)
-                .flatMap(d => [d.sourceDocId, ...(d.sourceDocIds || [])])
-                .filter(Boolean)
-        );
-        
-        // Convert Invoices and non-invoiced Delivery Notes to Sale-compatible format
-        const documentSales = issuedDocuments
-            .filter(d => !d.isTrashed && d.recipientType !== 'supplier' && d.status === 'issued' && (
-                d.type === 'invoice' ||
-                (d.type === 'delivery_note' && !invoicedDocIds.has(d.id))
-            ))
+        const documentSales = getSalesDocuments(issuedDocuments)
             .flatMap(d => {
                 const saleItems = d.details?.map(item => ({
                     productId: item.productId || 'custom',
@@ -3161,6 +3148,10 @@ export function useStore() {
                     totalAmount: d.totalAmount,
                     totalCommission: 0,
                     totalNetProfit: d.totalAmount,
+                    salesChannel: d.salesChannel,
+                    shippingCost: d.shippingCost,
+                    platformFee: d.platformFee,
+                    packagingCost: d.packagingCost,
                     isInvoice: d.type === 'invoice',
                     isDeliveryNote: d.type === 'delivery_note',
                     hasSourceDocs,
@@ -3196,12 +3187,11 @@ export function useStore() {
 
         // Deduplication and Merging
         const result = [...manualSales];
-        const manualCount = manualSales.length;
         const replacedManualIndices = new Set<number>();
         
         documentSales.forEach(docSale => {
             // 月次精算型請求書（納品書合算でない && type === 'monthly'）で、同区分・同店舗・同月の manualSales が既に存在する場合は二重計上を防止
-            if (docSale.type === 'monthly' && !docSale.hasSourceDocs && docSale.storeId && docSale.period) {
+            if (docSale.isInvoice && docSale.type === 'monthly' && !docSale.hasSourceDocs && docSale.storeId && docSale.period) {
                 const monthKey = `${docSale.recipientType === 'spot' ? 'spot' : 'store'}:${docSale.storeId}:${docSale.period.slice(0, 7)}`;
                 if (manualStoreMonths.has(monthKey)) {
                     return;
@@ -3211,16 +3201,8 @@ export function useStore() {
             // Heuristic Deduplication against existing manualSales ONLY (置換済みインデックスは除外し docSale 同士の上書き消滅を防止):
             // 1. Same transactionId if exists
             // 2. Same store, period, and amount (within 1 yen)
-            const duplicateIndex = result.findIndex((s, idx) => 
-                idx < manualCount &&
-                !replacedManualIndices.has(idx) && (
-                    (docSale.transactionId && (s as any).transactionId === docSale.transactionId) ||
-                    (s.storeId === docSale.storeId && 
-                     s.period === docSale.period && 
-                     Math.abs(s.totalAmount - docSale.totalAmount) < 2)
-                )
-            );
-            
+            const duplicateIndex = findManualSaleMatch(manualSales, docSale, replacedManualIndices);
+
             if (duplicateIndex !== -1) {
                 // Prioritize Document (Invoice/DN) over manual entry
                 replacedManualIndices.add(duplicateIndex);

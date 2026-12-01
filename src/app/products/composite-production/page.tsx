@@ -88,8 +88,8 @@ export default function CompositeProductionPage() {
             if (recordWorkLog && workMinutes >= 1) {
                 const HOURLY_LABOR_WAGE = 1200;
                 const MINUTE_LABOR_WAGE = 20;
-                const s = selectedProduct.standardSellingPrice || selectedProduct.sellingPrice || 0;
-                const v = selectedProduct.standardVariableCost || selectedProduct.costPrice || 0;
+                const s = selectedProduct.standardSellingPrice ?? selectedProduct.sellingPrice ?? 0;
+                const v = selectedProduct.standardVariableCost ?? selectedProduct.costPrice ?? 0;
                 const totalMq = (s - v) * productionQty;
                 const estLaborCost = workMinutes * MINUTE_LABOR_WAGE;
                 const sessionMqPerHour = Math.round(totalMq / (workMinutes / 60));

@@ -4,6 +4,7 @@
  * 経営陣（月次推移・店舗ポートフォリオ）と現場（日次・商品別個数推移）がひと目で把握できるKPI・推移データを算出
  */
 
+import { saleLineAmount } from "./accountingConsistency";
 import type { Product, RetailStore, SpotRecipient, Sale, Supplier, Purchase, Brand } from "./store";
 import { calculateDaysRemaining } from "./stockUtils";
 
@@ -101,7 +102,7 @@ export function calculateExecutiveKpis(
             const cur = prodCountMap.get(item.productId) || { qty: 0, amount: 0 };
             prodCountMap.set(item.productId, {
                 qty: cur.qty + (item.quantity || 0),
-                amount: cur.amount + (item.subtotal || (item.quantity * item.priceAtSale) || 0),
+                amount: cur.amount + saleLineAmount(item),
             });
         });
     });
@@ -146,7 +147,7 @@ export function calculateExecutiveKpis(
         s.items?.forEach(item => {
             const prod = prodMap.get(item.productId);
             const bId = prod?.brandId || "unassigned";
-            const amt = item.subtotal || (item.quantity * item.priceAtSale) || 0;
+            const amt = saleLineAmount(item);
             brandRevMap.set(bId, (brandRevMap.get(bId) || 0) + amt);
         });
     });
@@ -222,7 +223,7 @@ export function aggregateStoreDailySales(
             const cur = itemAggMap.get(item.productId) || { qty: 0, amount: 0 };
             itemAggMap.set(item.productId, {
                 qty: cur.qty + (item.quantity || 0),
-                amount: cur.amount + (item.subtotal || (item.quantity * item.priceAtSale) || 0),
+                amount: cur.amount + saleLineAmount(item),
             });
         });
     });
@@ -287,7 +288,7 @@ export function aggregateStoreDailySales(
                     }
                 });
             });
-            row[item.productName] = pQty;
+            row[`product-${item.productId}`] = pQty;
         });
 
         return row;
@@ -338,6 +339,7 @@ export function aggregateMonthlyStoreSales(
         .map(([sId, total]) => ({
             id: sId,
             name: storeMap.get(sId) || "店舗",
+            chartKey: `store-${sId}`,
             total,
         }))
         .sort((a, b) => b.total - a.total);
@@ -356,18 +358,12 @@ export function aggregateMonthlyStoreSales(
             合計: mSales.reduce((sum, s) => sum + (s.totalAmount || 0), 0),
         };
 
-        mainStores.forEach(st => {
-            const storeAmount = mSales
-                .filter(s => s.storeId === st.id)
-                .reduce((sum, s) => sum + (s.totalAmount || 0), 0);
-            row[st.name] = storeAmount;
-        });
-
-        if (otherStoreIds.size > 0) {
-            const otherAmount = mSales
-                .filter(s => otherStoreIds.has(s.storeId))
-                .reduce((sum, s) => sum + (s.totalAmount || 0), 0);
-            row["その他店舗"] = otherAmount;
+        for (const st of activeStores) row[st.chartKey] = 0;
+        if (otherStoreIds.size > 0) row["その他店舗"] = 0;
+        for (const sale of mSales) {
+            const amount = sale.totalAmount ?? 0;
+            row[`store-${sale.storeId}`] += amount;
+            if (otherStoreIds.has(sale.storeId)) row["その他店舗"] += amount;
         }
 
         return row;
@@ -386,6 +382,7 @@ export function aggregateMonthlyStoreSales(
 
         return {
             id: st.id,
+            chartKey: st.chartKey,
             name: st.name,
             curAmt,
             prevAmt,
@@ -450,7 +447,7 @@ export function aggregateProductDailySales(
         daySales.forEach(s => {
             s.items?.forEach(item => {
                 if (item.productId === productId) {
-                    dayAmount += (item.subtotal || (item.quantity * item.priceAtSale) || 0);
+                    dayAmount += saleLineAmount(item);
                 }
             });
         });
@@ -476,7 +473,7 @@ export function aggregateProductDailySales(
                 const cur = storeBreakdownMap.get(sId) || { qty: 0, amount: 0 };
                 storeBreakdownMap.set(sId, {
                     qty: cur.qty + (item.quantity || 0),
-                    amount: cur.amount + (item.subtotal || (item.quantity * item.priceAtSale) || 0),
+                    amount: cur.amount + saleLineAmount(item),
                 });
             }
         });
@@ -633,11 +630,9 @@ export function aggregateBrandCockpitData(
             const prod = prodMap.get(item.productId);
             const bId = prod?.brandId || "unassigned";
             const qty = item.quantity || 0;
-            const rev = item.subtotal || (qty * item.priceAtSale) || 0;
+            const rev = saleLineAmount(item);
             const unitCost = prod?.costPrice !== undefined && prod.costPrice > 0 ? prod.costPrice : 0;
-            const cost = item.variableCostAmount !== undefined && item.variableCostAmount > 0
-                ? item.variableCostAmount
-                : (qty * unitCost);
+            const cost = item.variableCostAmount ?? (qty * unitCost);
             const gp = rev - cost;
 
             totalRevenue += rev;
@@ -732,7 +727,7 @@ export function aggregateBrandCockpitData(
                 const prod = prodMap.get(item.productId);
                 const bId = prod?.brandId || "unassigned";
                 if (selectedBrandId === "ALL" || bId === selectedBrandId) {
-                    dayAmt += (item.subtotal || (item.quantity * item.priceAtSale) || 0);
+                    dayAmt += saleLineAmount(item);
                 }
             });
         });
@@ -755,7 +750,7 @@ export function aggregateBrandCockpitData(
                 const prod = prodMap.get(item.productId);
                 const bId = prod?.brandId || "unassigned";
                 const qty = item.quantity || 0;
-                const amt = item.subtotal || (qty * item.priceAtSale) || 0;
+                const amt = saleLineAmount(item);
 
                 if (selectedBrandId === "ALL" || bId === selectedBrandId) {
                     dayQty += qty;
@@ -777,7 +772,7 @@ export function aggregateBrandCockpitData(
             let topSum = 0;
             topBrandsForChart.forEach(tb => {
                 const amt = brandDayMap.get(tb.id) || 0;
-                row[tb.name] = amt;
+                row[`brand-${tb.id}`] = amt;
                 topSum += amt;
             });
             row["その他ブランド"] = Math.max(0, rawDailyAmounts[idx] - topSum);
@@ -802,11 +797,9 @@ export function aggregateBrandCockpitData(
             const bId = prod?.brandId || "unassigned";
             if (bId === effectiveBrandId) {
                 const qty = item.quantity || 0;
-                const rev = item.subtotal || (qty * item.priceAtSale) || 0;
+                const rev = saleLineAmount(item);
                 const unitCost = prod?.costPrice !== undefined && prod.costPrice > 0 ? prod.costPrice : 0;
-                const cost = item.variableCostAmount !== undefined && item.variableCostAmount > 0
-                    ? item.variableCostAmount
-                    : (qty * unitCost);
+                const cost = item.variableCostAmount ?? (qty * unitCost);
                 const gp = rev - cost;
 
                 const cur = prodSaleAgg.get(item.productId) || { qty: 0, revenue: 0, cost: 0, grossProfit: 0 };
@@ -857,7 +850,7 @@ export function aggregateBrandCockpitData(
             const bId = prod?.brandId || "unassigned";
             if (bId === effectiveBrandId) {
                 const qty = item.quantity || 0;
-                const rev = item.subtotal || (qty * item.priceAtSale) || 0;
+                const rev = saleLineAmount(item);
                 const cur = storeSaleAgg.get(sId) || { qty: 0, revenue: 0 };
                 cur.qty += qty;
                 cur.revenue += rev;
@@ -1431,10 +1424,8 @@ export function calculateConsultantStrategy(
         sale.items?.forEach(item => {
             const p = prodMap.get(item.productId);
             const unitCost = p?.costPrice !== undefined && p.costPrice > 0 ? p.costPrice : 0;
-            const itemCost = item.variableCostAmount !== undefined && item.variableCostAmount > 0
-                ? item.variableCostAmount
-                : (item.quantity * unitCost);
-            const itemRev = item.subtotal || (item.quantity * item.priceAtSale) || 0;
+            const itemCost = item.variableCostAmount ?? (item.quantity * unitCost);
+            const itemRev = saleLineAmount(item);
             const itemQty = item.quantity || 0;
             const itemComm = item.commission || 0;
 
@@ -1456,7 +1447,7 @@ export function calculateConsultantStrategy(
         if (saleCommission > itemCommissionSum && itemCommissionSum === 0 && (sale.items?.length || 0) > 0) {
             // アイテムの売上割合で手数料を商品集計に配分
             sale.items?.forEach(item => {
-                const itemRev = item.subtotal || (item.quantity * item.priceAtSale) || 0;
+                const itemRev = saleLineAmount(item);
                 const ratio = saleRevenue > 0 ? itemRev / saleRevenue : (1 / (sale.items?.length || 1));
                 const allocatedComm = Math.round(saleCommission * ratio);
                 const curP = prodAggMap.get(item.productId);
@@ -1995,11 +1986,9 @@ export function calculateSkuProductivityAnalysis(
                 if (!item.productId) return;
                 activeSkuSet.add(item.productId);
                 const p = activeProducts.find(prod => prod.id === item.productId);
-                const rev = item.subtotal || (item.quantity * item.priceAtSale) || 0;
+                const rev = saleLineAmount(item);
                 const unitCost = p?.costPrice !== undefined && p.costPrice > 0 ? p.costPrice : 0;
-                const cost = item.variableCostAmount !== undefined && item.variableCostAmount > 0
-                    ? item.variableCostAmount
-                    : ((item.quantity || 0) * unitCost);
+                const cost = item.variableCostAmount ?? ((item.quantity || 0) * unitCost);
                 totalRevenue += rev;
                 totalCost += cost;
             });
@@ -2081,11 +2070,9 @@ export function calculateSkuProductivityAnalysis(
             if (!item.productId) return;
             const p = activeProducts.find(prod => prod.id === item.productId);
             const cur = prod30Map.get(item.productId) || { qty: 0, revenue: 0, cost: 0, grossProfit: 0 };
-            const rev = item.subtotal || (item.quantity * item.priceAtSale) || 0;
+            const rev = saleLineAmount(item);
             const unitCost = p?.costPrice !== undefined && p.costPrice > 0 ? p.costPrice : 0;
-            const cost = item.variableCostAmount !== undefined && item.variableCostAmount > 0
-                ? item.variableCostAmount
-                : ((item.quantity || 0) * unitCost);
+            const cost = item.variableCostAmount ?? ((item.quantity || 0) * unitCost);
             cur.qty += (item.quantity || 0);
             cur.revenue += rev;
             cur.cost += cost;

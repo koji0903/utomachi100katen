@@ -1,10 +1,11 @@
 // src/lib/expenseReportUtils.ts
+import { isOperatingExpense } from "@/lib/accountingConsistency";
 import { Expense } from "./types/expense";
 import jsPDF from "jspdf";
 
 export function generateExpensePDF(expenses: Expense[], period: string) {
     const doc = new jsPDF();
-    const activeExpenses = expenses.filter(e => !e.isTrashed);
+    const activeExpenses = expenses.filter(isOperatingExpense);
     
     // Add title
     doc.setFontSize(18);
