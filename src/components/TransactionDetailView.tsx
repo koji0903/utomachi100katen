@@ -7,7 +7,7 @@ import {
     TrendingUp, CheckCircle2, AlertCircle, Clock,
     Download, Eye, ExternalLink, Plus
 } from "lucide-react";
-import { useStore, Transaction, IssuedDocument, InvoicePayment, TransactionItem } from "@/lib/store";
+import { useStore, calculateInvoiceBalance, Transaction, IssuedDocument, InvoicePayment, TransactionItem } from "@/lib/store";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -39,9 +39,14 @@ export function TransactionDetailView({ id }: TransactionDetailViewProps) {
         issuedDocuments.filter(d => d.transactionId === id && !d.isTrashed), 
     [issuedDocuments, id]);
     
-    const linkedPayments = useMemo(() => 
-        invoicePayments.filter(p => p.transactionId === id && !p.isTrashed), 
-    [invoicePayments, id]);
+    const linkedInvoices = useMemo(() => linkedDocs.filter(doc => doc.type === 'invoice' && doc.status !== 'draft'), [linkedDocs]);
+    const linkedPayments = useMemo(() =>
+        invoicePayments.filter(p => !p.isTrashed && linkedInvoices.some(invoice => invoice.id === p.invoiceId)),
+    [invoicePayments, linkedInvoices]);
+    const payableInvoices = linkedInvoices.map(invoice => ({
+        id: invoice.id, docNumber: invoice.docNumber, totalAmount: invoice.totalAmount,
+        balance: calculateInvoiceBalance(invoice, invoicePayments),
+    })).filter(invoice => invoice.balance > 0);
 
     // Transaction Items linked to this transaction
     const linkedItems = useMemo(() => 
@@ -272,6 +277,8 @@ export function TransactionDetailView({ id }: TransactionDetailViewProps) {
                             </div>
                             <button 
                                 onClick={() => setIsPaymentModalOpen(true)}
+                                disabled={payableInvoices.length === 0}
+                                title={payableInvoices.length ? undefined : "未入金の発行済み請求書が必要です"}
                                 className="w-full mt-6 py-4 text-xs font-black text-slate-400 hover:text-emerald-600 border border-dashed border-slate-200 rounded-2xl hover:bg-emerald-50/50 hover:border-emerald-200 transition-all flex items-center justify-center gap-2 group"
                             >
                                 <Plus className="w-4 h-4 transition-transform group-hover:rotate-90" />
@@ -342,8 +349,7 @@ export function TransactionDetailView({ id }: TransactionDetailViewProps) {
                     isOpen={isPaymentModalOpen}
                     onClose={() => setIsPaymentModalOpen(false)}
                     transactionId={transaction.id}
-                    totalAmount={transaction.totalAmount}
-                    currentPaidAmount={transaction.paidAmount}
+                    invoices={payableInvoices}
                 />
             )}
         </div>

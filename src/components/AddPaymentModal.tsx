@@ -10,9 +10,7 @@ interface AddPaymentModalProps {
     isOpen: boolean;
     onClose: () => void;
     transactionId: string;
-    totalAmount: number;
-    currentPaidAmount: number;
-    invoiceId?: string;
+    invoices: Array<{ id: string; docNumber: string; totalAmount: number; balance: number }>;
 }
 
 const getLocalDateString = () => {
@@ -26,14 +24,16 @@ export function AddPaymentModal({
     isOpen,
     onClose,
     transactionId,
-    totalAmount,
-    currentPaidAmount,
-    invoiceId = ""
+    invoices,
 }: AddPaymentModalProps) {
-    const { addInvoicePayment, updateTransaction } = useStore();
+    const { addInvoicePayment } = useStore();
     const [isSaving, setIsSaving] = useState(false);
 
-    const remainingAmount = Math.max(0, totalAmount - currentPaidAmount);
+    const [selectedInvoiceId, setSelectedInvoiceId] = useState(invoices[0]?.id ?? "");
+    const invoice = invoices.find(item => item.id === selectedInvoiceId);
+    const remainingAmount = invoice?.balance ?? 0;
+    const totalAmount = invoice?.totalAmount ?? 0;
+    const currentPaidAmount = totalAmount - remainingAmount;
 
     // Form state
     const [date, setDate] = useState(getLocalDateString());
@@ -55,8 +55,9 @@ export function AddPaymentModal({
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
 
-        if (!date || amount <= 0) {
-            showNotification("有効な日付と入金額を入力してください。");
+        if (isSaving) return;
+        if (!invoice || !date || amount <= 0 || amount > remainingAmount) {
+            showNotification("請求書と入金日を選び、請求残高以下の入金額を入力してください。", "error");
             return;
         }
 
@@ -65,29 +66,18 @@ export function AddPaymentModal({
             // 1. Add payment record
             await addInvoicePayment({
                 transactionId,
-                invoiceId,
+                invoiceId: invoice.id,
                 date,
                 amount,
                 method,
                 notes: notes.trim()
             });
 
-            // 2. Propose & update Transaction status based on remaining balance
-            const newTotalPaid = currentPaidAmount + amount;
-            let targetStatus: '一部入金' | '入金済' = '一部入金';
-            if (newTotalPaid >= totalAmount) {
-                targetStatus = '入金済';
-            }
-
-            await updateTransaction(transactionId, {
-                transactionStatus: targetStatus
-            });
-
-            showNotification(`入金記録を登録し、取引ステータスを「${targetStatus}」に更新しました。`);
+            showNotification("入金記録を登録しました。");
             onClose();
         } catch (error) {
             console.error(error);
-            showNotification("入金記録の保存に失敗しました。");
+            showNotification(error instanceof Error ? error.message : "入金記録の保存に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }
@@ -113,6 +103,13 @@ export function AddPaymentModal({
                 </div>
 
                 <form onSubmit={handleSubmit} className="p-8 space-y-6">
+                    <label className="block text-sm font-bold text-slate-700">
+                        入金対象の請求書
+                        <select value={selectedInvoiceId} onChange={event => setSelectedInvoiceId(event.target.value)}
+                            className="mt-2 w-full rounded-xl border border-slate-200 bg-white p-2.5">
+                            {invoices.map(item => <option key={item.id} value={item.id}>{item.docNumber}（残高 ¥{item.balance.toLocaleString()}）</option>)}
+                        </select>
+                    </label>
                     {/* Remaining Balance Summary */}
                     <div className="p-5 bg-emerald-50/30 rounded-2xl border border-emerald-100/50 flex justify-between items-center">
                         <div>

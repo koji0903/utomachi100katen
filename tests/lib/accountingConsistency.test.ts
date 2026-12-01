@@ -1,7 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { getInvoicePaymentError } from '@/lib/accountingConsistency';
+import { getInvoicePaymentError, getTransactionPaymentSummary } from '@/lib/accountingConsistency';
 
 describe('accountingConsistency', () => {
+    it('最後の入金を削除しても旧取引の入金額に戻らない', () => {
+        expect(getTransactionPaymentSummary(8000, 8000, [
+            { invoiceId: 'invoice', amount: 8000, isTrashed: true },
+        ], new Set(['invoice']))).toEqual({ paidAmount: 0, balanceAmount: 8000 });
+    });
+
+    it('削除済み請求書の入金は除外し、履歴のない旧取引の金額は保持する', () => {
+        expect(getTransactionPaymentSummary(8000, 8000, [
+            { invoiceId: 'invoice', amount: 8000 },
+        ], new Set())).toEqual({ paidAmount: 0, balanceAmount: 8000 });
+        expect(getTransactionPaymentSummary(8000, 5000, [], new Set()))
+            .toEqual({ paidAmount: 5000, balanceAmount: 3000 });
+    });
     it('ID未付与の入金も請求残高に反映する', () => {
         expect(getInvoicePaymentError(10000, [{ amount: 9000 }], 2000)).not.toBeNull();
     });

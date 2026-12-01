@@ -11,7 +11,7 @@ import {
     Cloud, CloudSun, CloudRain, CloudSnow, Sparkles, RefreshCw, Copy, Video, RotateCcw,
     Search, Check, Brain
 } from "lucide-react";
-import { useStore, DailyReport, RestockingItem, PromotionItem } from "@/lib/store";
+import { useStore, DailyReport, RestockingItem, PromotionItem, type Sale } from "@/lib/store";
 import { uploadImageWithCompression, ensureProcessableImage, compressImage, uploadFile } from "@/lib/imageUpload";
 import { getHolidayName } from "@/lib/holidays";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
@@ -130,7 +130,7 @@ function ReportForm({
     onSaved: () => void;
     editData?: DailyReport;
 }) {
-    const { retailStores, products, sales, addDailyReport, updateDailyReport, addSale, updateSale, deleteSale, fetchAndSaveWeatherIfNeeded } = useStore();
+    const { retailStores, products, addDailyReport, updateDailyReport, fetchAndSaveWeatherIfNeeded } = useStore();
     const isEdit = !!editData;
 
     const [type, setType] = useState<"office" | "store" | "activity">(editData?.type ?? "store");
@@ -606,7 +606,7 @@ function ReportForm({
                     const totalAmount = saleItems.reduce((acc, item) => acc + item.subtotal, 0);
                     const totalQuantity = saleItems.reduce((acc, item) => acc + item.quantity, 0);
 
-                    await addSale({
+                    await addDailyReport(payload, {
                         storeId: selectedStore.id,
                         type: 'daily',
                         period: date,
@@ -616,11 +616,13 @@ function ReportForm({
                         totalCommission: 0,
                         totalNetProfit: totalAmount
                     });
+                    onSaved();
+                    return;
                 }
             }
 
             if (isEdit && editData) {
-                await updateDailyReport(editData.id, payload);
+                let wholesaleChange: Omit<Sale, "id" | "updatedAt"> | null | undefined;
 
                 // Sync or notify for Wholesale (B) store restocking changes on edit
                 const originalStore = retailStores.find(s => s.id === editData.storeId);
@@ -640,32 +642,30 @@ function ReportForm({
                     });
 
                 if (isWholesaleRelevant && restockingChanged) {
-                    const linkedSaleId = (editData as DailyReport & { linkedSaleId?: string }).linkedSaleId;
-                    const linkedSale = linkedSaleId
-                        ? sales.find(s => s.id === linkedSaleId && !s.isTrashed)
-                        : undefined;
-
-                    if (linkedSale) {
+                    if (editData.linkedSaleId) {
                         if (type === "store" && selectedStore?.type === 'B' && validRestocking.length > 0) {
                             const saleItems = buildWholesaleSaleItems(selectedStore, validRestocking);
                             const totalAmount = saleItems.reduce((acc, item) => acc + item.subtotal, 0);
                             const totalQuantity = saleItems.reduce((acc, item) => acc + item.quantity, 0);
-                            await updateSale(linkedSale.id, {
+                            wholesaleChange = {
                                 storeId: selectedStore.id,
                                 storeName: selectedStore.name,
+                                type: 'daily',
                                 period: date,
                                 items: saleItems,
                                 totalQuantity,
                                 totalAmount,
                                 totalCommission: 0,
                                 totalNetProfit: totalAmount
-                            });
+                            };
                         } else {
-                            await deleteSale(linkedSale.id);
+                            wholesaleChange = null;
                         }
-                    } else {
-                        showNotification("日報を更新しました。※卸売上の修正が必要な場合は売上管理画面からもご確認ください。", "info");
                     }
+                }
+                await updateDailyReport(editData.id, payload, wholesaleChange);
+                if (isWholesaleRelevant && restockingChanged && !editData.linkedSaleId) {
+                    showNotification("この日報には売上の紐づけがありません。関連する卸売上は売上管理でご確認ください。", "info");
                 }
             } else {
                 await addDailyReport(payload);
@@ -1488,7 +1488,7 @@ function ReportCard({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 function ReportsPageContent() {
     const searchParams = useSearchParams();
-    const { products, retailStores, sales, dailyReports, spotRecipients, deleteDailyReport, restoreDailyReport, permanentlyDeleteDailyReport, deleteSale, isLoaded } = useStore();
+    const { products, retailStores, dailyReports, spotRecipients, deleteDailyReport, restoreDailyReport, permanentlyDeleteDailyReport, isLoaded } = useStore();
     const [showForm, setShowForm] = useState(false);
     const [editTarget, setEditTarget] = useState<DailyReport | null>(null);
     const [toast, setToast] = useState<"saved" | "updated" | null>(null);
@@ -1508,22 +1508,10 @@ function ReportsPageContent() {
     const handleEditSaved = () => { setEditTarget(null); showToast("updated"); };
 
     const handleDeleteReport = async (report: DailyReport) => {
-        await deleteDailyReport(report.id);
-        const reportStore = retailStores.find(s => s.id === report.storeId);
-        const hasWholesaleRestocking =
-            report.type === "store" &&
-            reportStore?.type === 'B' &&
-            (report.restocking ?? []).some(r => r.productId);
-        if (hasWholesaleRestocking) {
-            const linkedSaleId = (report as DailyReport & { linkedSaleId?: string }).linkedSaleId;
-            const linkedSale = linkedSaleId
-                ? sales.find(s => s.id === linkedSaleId && !s.isTrashed)
-                : undefined;
-            if (linkedSale) {
-                await deleteSale(linkedSale.id);
-            } else {
-                showNotification("日報をゴミ箱へ移動しました。※卸売上の修正・削除が必要な場合は売上管理画面からもご確認ください。", "info");
-            }
+        try {
+            await deleteDailyReport(report.id);
+        } catch (error) {
+            showNotification(error instanceof Error ? error.message : "日報の削除に失敗しました。", "error");
         }
     };
 

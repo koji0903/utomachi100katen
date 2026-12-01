@@ -15,7 +15,7 @@ const BRAND = "#b27f79";
 const BRAND_LIGHT = "#f5eeee";
 
 export function InvoicePaymentModal({ invoice, initialAmount, onClose }: InvoicePaymentModalProps) {
-    const { addInvoicePayment, saveIssuedDocument, generateDocNumber } = useStore();
+    const { addInvoicePayment, generateDocNumber } = useStore();
     const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
     const [amount, setAmount] = useState<number>(initialAmount);
     const [method, setMethod] = useState<InvoicePayment['method']>("銀行振込");
@@ -24,6 +24,7 @@ export function InvoicePaymentModal({ invoice, initialAmount, onClose }: Invoice
     const [isSaving, setIsSaving] = useState(false);
 
     const handleSave = async () => {
+        if (isSaving) return;
         if (!date || amount <= 0) {
             alert("入金日と0円より大きい入金額を入力してください。");
             return;
@@ -35,22 +36,10 @@ export function InvoicePaymentModal({ invoice, initialAmount, onClose }: Invoice
 
         setIsSaving(true);
         try {
-            const payment = await addInvoicePayment({
-                invoiceId: invoice.id,
-                date,
-                amount,
-                method,
-                notes,
-                transactionId: invoice.transactionId
-            });
-
-            if (issueReceipt) {
-                const year = new Date().getFullYear().toString();
-                const docNumber = generateDocNumber('receipt', year);
-                await saveIssuedDocument({
-                    type: 'receipt',
-                    docNumber,
-                    status: 'issued',
+            const receipt = issueReceipt ? {
+                    type: 'receipt' as const,
+                    docNumber: generateDocNumber('receipt', date.slice(0, 4)),
+                    status: 'issued' as const,
                     issuedDate: date,
                     period: invoice.period,
                     recipientType: invoice.recipientType,
@@ -62,14 +51,15 @@ export function InvoicePaymentModal({ invoice, initialAmount, onClose }: Invoice
                     taxRate: invoice.taxRate,
                     paymentMethod: method,
                     memo: notes || "お品代として",
-                    sourceDocId: payment.id,
-                });
-            }
+                } : undefined;
+            await addInvoicePayment({
+                invoiceId: invoice.id, date, amount, method, notes, transactionId: invoice.transactionId,
+            }, receipt);
 
             onClose();
         } catch (error) {
             console.error("Failed to save payment:", error);
-            alert("入金の登録に失敗しました。");
+            alert(error instanceof Error ? error.message : "入金の登録に失敗しました。");
         } finally {
             setIsSaving(false);
         }

@@ -4,6 +4,18 @@ export type PaymentLike = {
     isTrashed?: boolean;
 };
 
+export function getTransactionPaymentSummary(
+    totalAmount: number,
+    legacyPaidAmount: number,
+    payments: Array<PaymentLike & { invoiceId: string }>,
+    activeInvoiceIds: ReadonlySet<string>,
+) {
+    const paidAmount = payments.length === 0 ? legacyPaidAmount : payments
+        .filter(payment => !payment.isTrashed && activeInvoiceIds.has(payment.invoiceId))
+        .reduce((sum, payment) => sum + payment.amount, 0);
+    return { paidAmount, balanceAmount: Math.max(0, totalAmount - paidAmount) };
+}
+
 export function getInvoicePaymentError(
     invoiceTotal: number,
     payments: PaymentLike[],

@@ -239,7 +239,7 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
             };
 
             let savedDoc: IssuedDocument;
-            const persistedStatus = status === "issued" ? "draft" : status;
+            const persistedStatus = editingDoc?.status === "issued" ? "issued" : "draft";
 
             if (editingDoc) {
                 await updateIssuedDocument(editingDoc.id, {

@@ -98,16 +98,14 @@ function TypeBadge({ doc, allDocs }: { doc: IssuedDocument, allDocs: IssuedDocum
     );
 }
 
-function FulfillmentBadge({ doc, onUpdate }: { doc: IssuedDocument, onUpdate: (status: IssuedDocument['fulfillmentStatus']) => void }) {
+function FulfillmentBadge({ doc, paid, onUpdate }: {
+    doc: IssuedDocument;
+    paid: boolean;
+    onUpdate: (status: 'pending' | 'sent') => void;
+}) {
     if (doc.type !== 'invoice') return null;
-    const status = doc.fulfillmentStatus || 'pending';
+    const status = paid ? 'paid' : doc.fulfillmentStatus === 'paid' ? 'sent' : doc.fulfillmentStatus || 'pending';
     const isDraft = doc.status === 'draft';
-
-    const cycle: Record<string, IssuedDocument['fulfillmentStatus']> = {
-        'pending': 'sent',
-        'sent': 'paid',
-        'paid': 'pending'
-    };
 
     const config = {
         'pending': { label: '未', icon: Clock, color: 'text-slate-400 bg-slate-50 border-slate-200' },
@@ -120,15 +118,15 @@ function FulfillmentBadge({ doc, onUpdate }: { doc: IssuedDocument, onUpdate: (s
     return (
         <button
             type="button"
-            disabled={isDraft}
+            disabled={isDraft || paid || doc.isTrashed}
             onClick={() => {
-                if (isDraft) return;
-                onUpdate(cycle[status]);
+                if (isDraft || paid || doc.isTrashed) return;
+                onUpdate(status === 'pending' ? 'sent' : 'pending');
             }}
             className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${c.color} transition-all ${
                 isDraft ? 'opacity-50 cursor-not-allowed' : 'active:scale-95'
             }`}
-            title={isDraft ? "下書きのため状態を変更できません（先に発行済にしてください）" : "クリックで状態を切り替え"}
+            title={paid ? "入金記録により完済" : "クリックで受け渡し状態を切り替え"}
         >
             <c.icon className="w-2.5 h-2.5" />{c.label}
         </button>
@@ -161,6 +159,8 @@ function DocumentsPageContent() {
     const highlightId = searchParams.get("id");
     const linkedDocument = highlightId ? issuedDocuments.find(doc => doc.id === highlightId) : undefined;
     const showTrash = highlightId ? Boolean(linkedDocument?.isTrashed) : showDocumentTrash;
+    const isPaidInvoice = (doc: IssuedDocument) => doc.type === 'invoice' && doc.status !== 'draft'
+        && doc.totalAmount > 0 && calculateInvoiceBalance(doc, invoicePayments) === 0;
 
     // ── Filter + sort ─────────────────────────────────────────────────────────
     const filtered = useMemo(() => {
@@ -171,7 +171,7 @@ function DocumentsPageContent() {
             .filter(d => filterType === "all" || d.type === filterType)
             .filter(d => {
                 if (filterStatus === "all") return true;
-                if (filterStatus === "paid") return d.fulfillmentStatus === "paid";
+                if (filterStatus === "paid") return isPaidInvoice(d);
                 return d.status === filterStatus;
             })
             .filter(d => {
@@ -190,7 +190,7 @@ function DocumentsPageContent() {
                     : dateA.getTime() - dateB.getTime();
             });
         return filtered;
-    }, [issuedDocuments, filterStatus, filterType, searchQuery, sortDesc, isLoaded, showTrash, highlightId, linkedDocument]);
+    }, [issuedDocuments, filterStatus, filterType, searchQuery, sortDesc, isLoaded, showTrash, highlightId, linkedDocument, invoicePayments]);
     const eligibleIds = filtered.filter(doc => doc.type === 'delivery_note' && !doc.isTrashed).map(doc => doc.id);
     const selectedIds = selection.filter(id => eligibleIds.includes(id));
 
@@ -533,7 +533,7 @@ function DocumentsPageContent() {
                                         <td className="px-4 py-3">
                                             <div className="flex flex-col gap-1.5 items-start">
                                                 <StatusBadge status={doc.status} />
-                                                <FulfillmentBadge doc={doc} onUpdate={(s) => updateIssuedDocument(doc.id, { fulfillmentStatus: s })} />
+                                                <FulfillmentBadge doc={doc} paid={isPaidInvoice(doc)} onUpdate={(s) => updateIssuedDocument(doc.id, { fulfillmentStatus: s })} />
                                             </div>
                                         </td>
                                         <td className="px-4 py-3 text-right font-semibold text-slate-700">
@@ -554,7 +554,7 @@ function DocumentsPageContent() {
                                                 return (
                                                     <div className="flex flex-col items-end gap-1">
                                                         <span className="text-[11px] text-rose-500 font-bold whitespace-nowrap">{fmtMoney(bal)}</span>
-                                                        {!doc.isTrashed && (
+                                                        {!doc.isTrashed && doc.status !== 'draft' && (
                                                             <button
                                                                 onClick={() => setPaymentDoc(doc)}
                                                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-rose-50 text-rose-600 hover:bg-rose-100 border border-rose-200 transition-colors whitespace-nowrap"

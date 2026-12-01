@@ -11,10 +11,15 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.2";
+export const CURRENT_VERSION = "v1.34.3";
 export const RELEASE_DATE = "2026.12.01";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    {
+        name: "在庫・帳票・入金の整合性",
+        description: "伝票の同時操作による在庫の二重反映や過入金を防止。卸日報と売上、請求書と入金記録を連動して保存・復元します。",
+        status: "completed"
+    },
     {
         name: "業務画面の遷移と売上・店舗在庫の整合性",
         description: "ログイン後の元画面復帰、在庫履歴からの関連記録表示、カレンダーの絞り込み、同一ページでの操作ショートカット、店舗在庫の0個確定、売上編集時の在庫反映を修正。",

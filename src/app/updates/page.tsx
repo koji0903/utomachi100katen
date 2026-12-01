@@ -110,11 +110,26 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.2 */}
+                    {/* v1.34.3 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">在庫・帳票・入金の保存処理を改善</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>同じ伝票を別の端末で操作したときも最新の保存内容を基準に、在庫と履歴を一体で更新。</li>
+                                <li>卸の日報・売上・在庫を紐づけて保存し、日報の削除で連動した売上や経費だけを復元。</li>
+                                <li>請求残高を保存直前に検証し、同時入金や復元での過入金を防止。領収書を同時発行する場合は入金と一括保存。</li>
+                                <li>取引詳細で入金対象の請求書を選択でき、入金の削除・復元が取引残高と帳票の表示に反映。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.2 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.2 - 2026.12.01</div>
                             <h3 className="font-bold text-slate-800 mb-2">業務画面の遷移と売上・店舗在庫の整合性を改善</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>ログイン後に元のページへ戻り、カレンダーから日報の種別や仕入の入荷・支払日の記録を表示。</li>

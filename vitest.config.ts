@@ -18,7 +18,7 @@ export default defineConfig({
             "scratch/**",
             ".next/**",
             // ルールテストはエミュレータ必須につきデフォルトでは除外する
-            "tests/firestore.rules.test.ts",
+            ...(process.env.FIRESTORE_EMULATOR_HOST ? [] : ["tests/firestore.rules.test.ts"]),
             "tests/storage.rules.test.ts",
         ],
         testTimeout: 20000,

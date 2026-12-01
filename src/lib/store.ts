@@ -4,10 +4,12 @@
 import { useMemo } from "react";
 import useSWR from "swr";
 import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, deleteField, serverTimestamp, getDoc, writeBatch, increment, runTransaction } from "firebase/firestore";
+import type { DocumentData, DocumentReference, SetOptions, UpdateData } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
 import { getMockData } from "@/lib/mockData";
+import { readInvoicePaymentRecords, runInventoryRecordTransaction } from "@/lib/inventoryRecordTransaction";
 import {
     diffInventoryEffects,
     getDeliveryNoteInventoryEffects,
@@ -24,6 +26,12 @@ import {
 // 削除・復元アクションの連打による二重実行を防止するインフライトガード
 const inFlightTrashOps = new Set<string>();
 
+type InventoryWriter = {
+    update(ref: DocumentReference, data: UpdateData<DocumentData>): void;
+    set(ref: DocumentReference, data: DocumentData): void;
+    set(ref: DocumentReference, data: DocumentData, options: SetOptions): void;
+};
+
 // Helper to remove undefined properties before sending to Firestore
 const cleanObject = (obj: any) => {
     const newObj = { ...obj };
@@ -35,7 +43,7 @@ const cleanObject = (obj: any) => {
     return newObj;
 };
 import { applyRounding, type RoundingMode } from "@/lib/taxUtils";
-import { getInvoicePaymentError } from "@/lib/accountingConsistency";
+import { getInvoicePaymentError, getTransactionPaymentSummary } from "@/lib/accountingConsistency";
 import type { PrintArchive, PrintArchiveHistory } from "./types/printArchive";
 import type { Expense, ExpenseCategory, PaymentMethod } from "./types/expense";
 
@@ -278,6 +286,7 @@ export interface DailyReport extends BaseEntity {
     imageUrl?: string;       // メイン写真 URL
     aiAnalysis?: string;     // AI による分析・アドバイス
     linkedSaleId?: string;   // 紐付くタイプB（卸）売上ID
+    linkedTrash?: { saleId?: string; expenseId?: string };
     createdAt?: string | any;
     updatedAt?: string | any;
 }
@@ -435,6 +444,7 @@ export interface IssuedDocument extends BaseEntity {
     sourceDocId?: string;       // 元になった帳票のID（納品書から請求書を作った場合など）
     sourceDocIds?: string[];    // 元になった複数の帳票ID（合算請求書の場合）
     fulfillmentStatus?: 'pending' | 'sent' | 'paid'; // 請求書の状態管理
+    paymentUpdatedAt?: string | { seconds: number };
     pdfUrl?: string;            // Firebase Storage上のPDFへのリンク
     linkedConsignmentStoreId?: string; // 紐付け先委託販売先
     skipInventoryAdjustment?: boolean; // 在庫減算をスキップするか
@@ -852,6 +862,22 @@ export interface MqSummary extends BaseEntity {
     updatedAt?: string | any;
 }
 
+function readPurchaseRecord(data: Record<string, unknown>, id: string): Purchase {
+    const purchase = { ...data, id } as Purchase;
+    if (purchase.items || !purchase.productId) return purchase;
+    return {
+        ...purchase,
+        items: [{
+            productId: purchase.productId,
+            quantity: purchase.quantity ?? 1,
+            receivedQuantity: purchase.status === 'received' || purchase.status === 'paid' ? purchase.quantity ?? 1 : 0,
+            unitCost: purchase.unitCost ?? 0,
+            totalCost: purchase.totalCost ?? 0,
+        }],
+        totalAmount: purchase.totalAmount ?? purchase.totalCost ?? 0,
+    };
+}
+
 // Reusable fetcher for SWR
 const fetcher = async <T>(collectionName: string, isDemoMode: boolean): Promise<T[]> => {
     if (!collectionName) return [];
@@ -864,19 +890,10 @@ const fetcher = async <T>(collectionName: string, isDemoMode: boolean): Promise<
     const querySnapshot = await getDocs(collection(db, collectionName));
 
     return querySnapshot.docs.map((doc) => {
-        const data = { id: doc.id, ...doc.data() } as any;
+        const data = { ...doc.data(), id: doc.id } as any;
 
-        // Migrate legacy purchases to new format
         if (collectionName === 'inbound_shipments') {
-            if (!data.items && data.productId) {
-                data.items = [{
-                    productId: data.productId,
-                    quantity: data.quantity || 1,
-                    unitCost: data.unitCost || 0,
-                    totalCost: data.totalCost || 0
-                }];
-                data.totalAmount = data.totalCost || 0;
-            }
+            return readPurchaseRecord(data, doc.id) as T;
         }
 
         if (collectionName === 'sales') {
@@ -1199,7 +1216,7 @@ export function useStore() {
     };
 
     const appendInventoryEffectsToBatch = (
-        batch: ReturnType<typeof writeBatch>,
+        batch: InventoryWriter,
         effects: InventoryEffect[],
         context: { referenceId: string; date: string; source: 'purchase' | 'sale' | 'report' | 'conversion' | 'production' | 'document'; remarks: string },
     ) => {
@@ -1331,7 +1348,8 @@ export function useStore() {
         const newRef = doc(collection(db, "inbound_shipments"));
         const items = (purchaseData.items || []).map(item => ({
             ...item,
-            receivedQuantity: item.receivedQuantity ?? (purchaseData.type === 'B' ? item.quantity : 0),
+            receivedQuantity: item.receivedQuantity ??
+                (purchaseData.status === 'received' || purchaseData.status === 'paid' ? item.quantity : 0),
         }));
         const newPurchase: Purchase = {
             id: newRef.id,
@@ -1358,111 +1376,68 @@ export function useStore() {
         return newRef.id;
     };
 
-    const updatePurchase = async (id: string, purchaseUpdate: Partial<Omit<Purchase, "id" | "createdAt">>) => {
+    const updatePurchase = async (id: string, purchaseUpdate: Partial<Omit<Purchase, "id" | "createdAt" | "isTrashed">>) => {
         if (checkDemoMode()) return;
-        const currentPurchase = purchases.find(p => p.id === id);
-        if (!currentPurchase) return;
-
-        // Auto-set dates based on status
-        if (purchaseUpdate.status === 'received' && !purchaseUpdate.receivedDate) {
-            purchaseUpdate.receivedDate = new Date().toISOString().split('T')[0];
-            purchaseUpdate.arrivalDate = purchaseUpdate.receivedDate;
-        }
-        if (purchaseUpdate.status === 'paid' && !purchaseUpdate.paymentDate) {
-            purchaseUpdate.paymentDate = new Date().toISOString().split('T')[0];
-        }
-        const nextPurchase = { ...currentPurchase, ...purchaseUpdate } as Purchase;
-        const effects = diffInventoryEffects(
-            getPurchaseInventoryEffects(currentPurchase),
-            getPurchaseInventoryEffects(nextPurchase),
-        );
-        const batch = writeBatch(db);
-        batch.update(doc(db, "inbound_shipments", id), cleanObject(purchaseUpdate));
-        appendInventoryEffectsToBatch(batch, effects, {
-            referenceId: id,
-            date: nextPurchase.arrivalDate || nextPurchase.receivedDate || nextPurchase.orderDate,
-            source: 'purchase',
-            remarks: '仕入更新による在庫差分反映',
+        const ref = doc(db, "inbound_shipments", id);
+        const result = await runInventoryRecordTransaction(ref, readPurchaseRecord, (transaction, current) => {
+            if (current.isTrashed) throw new Error('ゴミ箱内の仕入は復元してから編集してください。');
+            const patch = cleanObject(purchaseUpdate) as typeof purchaseUpdate;
+            const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' });
+            if ((patch.status === 'received' || patch.status === 'paid') && !patch.receivedDate && !current.receivedDate) {
+                patch.receivedDate = patch.arrivalDate || current.arrivalDate || today;
+            }
+            if (patch.status === 'paid' && !patch.paymentDate && !current.paymentDate) patch.paymentDate = today;
+            const next = { ...current, ...patch };
+            const effects = diffInventoryEffects(getPurchaseInventoryEffects(current), getPurchaseInventoryEffects(next));
+            transaction.update(ref, patch);
+            appendInventoryEffectsToBatch(transaction, effects, {
+                referenceId: id,
+                date: next.receivedDate || next.arrivalDate || next.orderDate,
+                source: 'purchase',
+                remarks: '仕入更新による在庫差分反映',
+            });
+            return { next, effects };
         });
-        await batch.commit();
-        mutatePurchases(prev => (prev || []).map((p) => p.id === id ? nextPurchase : p), false);
-        refreshInventoryCaches(effects);
+        if (!result) throw new Error('対象の仕入記録が見つかりません。');
+        mutatePurchases(prev => (prev || []).map(p => p.id === id ? result.next : p), false);
+        refreshInventoryCaches(result.effects);
         mutatePurchases();
     };
 
-    const deletePurchase = async (id: string) => {
+    const setPurchaseTrash = async (id: string, isTrashed: boolean) => {
         if (checkDemoMode()) return;
-        const opKey = `inbound_shipments:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const purchase = purchases.find(p => p.id === id);
-            if (!purchase || purchase.isTrashed) return;
-            const docRef = doc(db, "inbound_shipments", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextPurchase = { ...purchase, isTrashed: true };
-            const effects = diffInventoryEffects(
-                getPurchaseInventoryEffects(purchase),
-                getPurchaseInventoryEffects(nextPurchase),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true });
-            appendInventoryEffectsToBatch(batch, effects, {
+        const ref = doc(db, "inbound_shipments", id);
+        const result = await runInventoryRecordTransaction(ref, readPurchaseRecord, (transaction, current) => {
+            if (Boolean(current.isTrashed) === isTrashed) return null;
+            const next = { ...current, isTrashed };
+            const effects = diffInventoryEffects(getPurchaseInventoryEffects(current), getPurchaseInventoryEffects(next));
+            transaction.update(ref, { isTrashed });
+            appendInventoryEffectsToBatch(transaction, effects, {
                 referenceId: id,
-                date: new Date().toISOString().split('T')[0],
+                date: isTrashed ? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
+                    : current.receivedDate || current.arrivalDate || current.orderDate,
                 source: 'purchase',
-                remarks: '仕入削除による在庫差し戻し',
+                remarks: isTrashed ? '仕入削除による在庫差し戻し' : '仕入復元による在庫反映',
             });
-            await batch.commit();
-            mutatePurchases(prev => (prev || []).map(item => item.id === id ? nextPurchase : item), false);
-            refreshInventoryCaches(effects);
-            mutatePurchases();
-        } finally {
-            inFlightTrashOps.delete(opKey);
+            return { next, effects };
+        });
+        if (result) {
+            mutatePurchases(prev => (prev || []).map(p => p.id === id ? result.next : p), false);
+            refreshInventoryCaches(result.effects);
         }
+        mutatePurchases();
     };
 
-    const restorePurchase = async (id: string) => {
-        if (checkDemoMode()) return;
-        const opKey = `inbound_shipments:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const purchase = purchases.find(p => p.id === id);
-            if (!purchase || !purchase.isTrashed) return;
-            const docRef = doc(db, "inbound_shipments", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed !== true) return;
-            const nextPurchase = { ...purchase, isTrashed: false };
-            const effects = diffInventoryEffects(
-                getPurchaseInventoryEffects(purchase),
-                getPurchaseInventoryEffects(nextPurchase),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: false });
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: purchase.arrivalDate || purchase.receivedDate || purchase.orderDate,
-                source: 'purchase',
-                remarks: '仕入復元による在庫反映',
-            });
-            await batch.commit();
-            mutatePurchases(prev => (prev || []).map(item => item.id === id ? nextPurchase : item), false);
-            refreshInventoryCaches(effects);
-            mutatePurchases();
-        } finally {
-            inFlightTrashOps.delete(opKey);
-        }
-    };
+    const deletePurchase = (id: string) => setPurchaseTrash(id, true);
+    const restorePurchase = (id: string) => setPurchaseTrash(id, false);
 
     const permanentlyDeletePurchase = async (id: string) => {
         if (checkDemoMode()) return;
-        const purchase = purchases.find(item => item.id === id);
-        if (purchase && !purchase.isTrashed) {
-            throw new Error('仕入記録は先にゴミ箱へ移動してください。');
-        }
-        await deleteDoc(doc(db, "inbound_shipments", id));
+        const ref = doc(db, "inbound_shipments", id);
+        await runInventoryRecordTransaction(ref, readPurchaseRecord, (transaction, current) => {
+            if (!current.isTrashed) throw new Error('仕入記録は先にゴミ箱へ移動してください。');
+            transaction.delete(ref);
+        });
         mutatePurchases();
     };
 
@@ -1639,121 +1614,83 @@ export function useStore() {
         }
     };
 
-    const updateSale = async (id: string, saleData: Partial<Sale>) => {
+    const readSaleRecord = (data: Record<string, unknown>, id: string) =>
+        normalizeSaleTotals({ ...data, id } as Sale);
+
+    const updateSale = async (id: string, saleData: Partial<Omit<Sale, 'id' | 'isTrashed'>>) => {
         if (checkDemoMode()) return;
-        const currentSale = sales.find(s => s.id === id);
-        if (!currentSale) return;
-        const oldEffects = getSaleInventoryEffects(currentSale, products, retailStores);
-        const saleWithoutOldSnapshot = { ...currentSale, ...saleData, inventoryEffects: undefined } as Sale;
-        const normalizedSale = normalizeSaleTotals(saleData.items ? {
-            ...saleWithoutOldSnapshot,
-            totalQuantity: saleData.totalQuantity,
-            totalAmount: saleData.totalAmount,
-            totalCommission: saleData.totalCommission,
-            totalNetProfit: saleData.totalNetProfit,
-        } : saleWithoutOldSnapshot);
-        const newEffects = getUpdatedSaleInventoryEffects(currentSale, normalizedSale, products, retailStores);
-        const newSale = {
-            ...normalizedSale,
-            inventoryEffects: newEffects,
-            updatedAt: new Date().toISOString(),
-        };
-        const effects = diffInventoryEffects(oldEffects, newEffects);
-        const batch = writeBatch(db);
-        batch.update(doc(db, "sales", id), {
-            ...cleanObject(saleData),
-            totalQuantity: newSale.totalQuantity,
-            totalAmount: newSale.totalAmount,
-            totalCommission: newSale.totalCommission,
-            totalNetProfit: newSale.totalNetProfit,
-            inventoryEffects: newEffects,
-            updatedAt: serverTimestamp(),
+        const ref = doc(db, "sales", id);
+        const result = await runInventoryRecordTransaction(ref, readSaleRecord, (transaction, current) => {
+            if (current.isTrashed) throw new Error('ゴミ箱内の売上は復元してから編集してください。');
+            const patch = cleanObject(saleData) as typeof saleData;
+            const nextData = { ...current, ...patch, inventoryEffects: undefined };
+            const normalized = normalizeSaleTotals(patch.items ? {
+                ...nextData,
+                totalQuantity: patch.totalQuantity,
+                totalAmount: patch.totalAmount,
+                totalCommission: patch.totalCommission,
+                totalNetProfit: patch.totalNetProfit,
+            } : nextData);
+            const inventoryEffects = getUpdatedSaleInventoryEffects(current, normalized, products, retailStores);
+            const effects = diffInventoryEffects(getSaleInventoryEffects(current, products, retailStores), inventoryEffects);
+            const next: Sale = { ...normalized, inventoryEffects, updatedAt: new Date().toISOString() };
+            transaction.update(ref, {
+                ...patch,
+                totalQuantity: next.totalQuantity,
+                totalAmount: next.totalAmount,
+                totalCommission: next.totalCommission,
+                totalNetProfit: next.totalNetProfit,
+                inventoryEffects,
+                updatedAt: serverTimestamp(),
+            });
+            appendInventoryEffectsToBatch(transaction, effects, {
+                referenceId: id,
+                date: next.period.split('T')[0],
+                source: 'sale',
+                remarks: '売上更新による在庫差分反映',
+            });
+            return { next, effects };
         });
-        appendInventoryEffectsToBatch(batch, effects, {
-            referenceId: id,
-            date: newSale.period.split('T')[0],
-            source: 'sale',
-            remarks: '売上更新による在庫差分反映',
-        });
-        await batch.commit();
-        mutateSales(sales.map((s) => s.id === id ? newSale : s), false);
-        refreshInventoryCaches(effects);
+        if (!result) throw new Error('対象の売上記録が見つかりません。');
+        mutateSales(prev => (prev || []).map(sale => sale.id === id ? result.next : sale), false);
+        refreshInventoryCaches(result.effects);
         mutateSales();
     };
 
-    const deleteSale = async (id: string) => {
+    const setSaleTrash = async (id: string, isTrashed: boolean) => {
         if (checkDemoMode()) return;
-        const opKey = `sales:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const sale = sales.find(s => s.id === id);
-            if (!sale || sale.isTrashed) return;
-            const docRef = doc(db, "sales", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextSale = { ...sale, isTrashed: true };
-            const effects = diffInventoryEffects(
-                getSaleInventoryEffects(sale, products, retailStores),
-                getSaleInventoryEffects(nextSale, products, retailStores),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true });
-            appendInventoryEffectsToBatch(batch, effects, {
+        const ref = doc(db, "sales", id);
+        const result = await runInventoryRecordTransaction(ref, readSaleRecord, (transaction, current) => {
+            if (Boolean(current.isTrashed) === isTrashed) return null;
+            const inventoryEffects = getSaleInventoryEffects({ ...current, isTrashed: false }, products, retailStores);
+            const next = { ...current, isTrashed, inventoryEffects };
+            const effects = diffInventoryEffects(isTrashed ? inventoryEffects : [], isTrashed ? [] : inventoryEffects);
+            transaction.update(ref, { isTrashed, inventoryEffects });
+            appendInventoryEffectsToBatch(transaction, effects, {
                 referenceId: id,
-                date: new Date().toISOString().split('T')[0],
+                date: isTrashed ? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }) : current.period.split('T')[0],
                 source: 'sale',
-                remarks: '売上削除による在庫差し戻し',
+                remarks: isTrashed ? '売上削除による在庫差し戻し' : '売上復元による在庫反映',
             });
-            await batch.commit();
-            mutateSales(prev => (prev || []).map(item => item.id === id ? nextSale : item), false);
-            refreshInventoryCaches(effects);
-            mutateSales();
-        } finally {
-            inFlightTrashOps.delete(opKey);
+            return { next, effects };
+        });
+        if (result) {
+            mutateSales(prev => (prev || []).map(sale => sale.id === id ? result.next : sale), false);
+            refreshInventoryCaches(result.effects);
         }
+        mutateSales();
     };
 
-    const restoreSale = async (id: string) => {
-        if (checkDemoMode()) return;
-        const opKey = `sales:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const sale = sales.find(s => s.id === id);
-            if (!sale || !sale.isTrashed) return;
-            const docRef = doc(db, "sales", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed !== true) return;
-            const nextSale = { ...sale, isTrashed: false };
-            const effects = diffInventoryEffects(
-                getSaleInventoryEffects(sale, products, retailStores),
-                getSaleInventoryEffects(nextSale, products, retailStores),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: false });
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: sale.period.split('T')[0],
-                source: 'sale',
-                remarks: '売上復元による在庫反映',
-            });
-            await batch.commit();
-            mutateSales(prev => (prev || []).map(item => item.id === id ? nextSale : item), false);
-            refreshInventoryCaches(effects);
-            mutateSales();
-        } finally {
-            inFlightTrashOps.delete(opKey);
-        }
-    };
+    const deleteSale = (id: string) => setSaleTrash(id, true);
+    const restoreSale = (id: string) => setSaleTrash(id, false);
 
     const permanentlyDeleteSale = async (id: string) => {
         if (checkDemoMode()) return;
-        const sale = sales.find(item => item.id === id);
-        if (sale && !sale.isTrashed) {
-            throw new Error('売上記録は先にゴミ箱へ移動してください。');
-        }
-        await deleteDoc(doc(db, "sales", id));
+        const ref = doc(db, "sales", id);
+        await runInventoryRecordTransaction(ref, readSaleRecord, (transaction, current) => {
+            if (!current.isTrashed) throw new Error('売上記録は先にゴミ箱へ移動してください。');
+            transaction.delete(ref);
+        });
         mutateSales();
     };
 
@@ -1813,14 +1750,32 @@ export function useStore() {
         };
     };
 
-    const addDailyReport = async (reportData: Omit<DailyReport, "id" | "createdAt">) => {
+    const addDailyReport = async (
+        reportData: Omit<DailyReport, "id" | "createdAt">,
+        wholesaleSale?: Omit<Sale, "id" | "updatedAt">,
+    ) => {
         if (checkDemoMode()) return;
         const newRef = doc(collection(db, "daily_reports"));
-        const newReport: DailyReport = { id: newRef.id, ...reportData, createdAt: new Date().toISOString() };
+        const saleRef = wholesaleSale ? doc(collection(db, "sales")) : undefined;
+        const reportPayload = saleRef ? { ...reportData, linkedSaleId: saleRef.id } : reportData;
+        const newReport: DailyReport = { id: newRef.id, ...reportPayload, createdAt: new Date().toISOString() };
         const effects = getDailyReportInventoryEffects(newReport, retailStores, products);
         const promotionExpense = getPromotionExpenseData(newReport);
+        const saleEffects = wholesaleSale ? getSaleInventoryEffects(wholesaleSale, products, retailStores) : [];
+        if ((effects.length + saleEffects.length) * 2 + 3 > 450) {
+            throw new Error('一度に更新する商品数が多すぎます。明細を分けて登録してください。');
+        }
         const batch = writeBatch(db);
-        batch.set(newRef, { ...cleanObject(reportData), createdAt: serverTimestamp() });
+        batch.set(newRef, { ...cleanObject(reportPayload), createdAt: serverTimestamp() });
+        if (saleRef && wholesaleSale) {
+            batch.set(saleRef, { ...cleanObject(wholesaleSale), inventoryEffects: saleEffects, updatedAt: serverTimestamp() });
+            appendInventoryEffectsToBatch(batch, saleEffects, {
+                referenceId: saleRef.id,
+                date: reportData.date,
+                source: 'sale',
+                remarks: '日報の卸売上による在庫反映',
+            });
+        }
         appendInventoryEffectsToBatch(batch, effects, {
             referenceId: newRef.id,
             date: reportData.date,
@@ -1844,8 +1799,9 @@ export function useStore() {
             });
         }
         await batch.commit();
-        mutateDailyReports([newReport, ...dailyReports], false);
-        refreshInventoryCaches(effects);
+        mutateDailyReports(prev => [newReport, ...(prev || [])], false);
+        refreshInventoryCaches([...effects, ...saleEffects]);
+        if (saleRef) mutateSales();
         mutateExpenses();
 
         logActivity({
@@ -1857,189 +1813,146 @@ export function useStore() {
         mutateDailyReports();
     };
 
-    const deleteDailyReport = async (id: string) => {
+    const readDailyReport = (data: Record<string, unknown>, id: string) => ({ ...data, id } as DailyReport);
+
+    const setDailyReportTrash = async (id: string, isTrashed: boolean) => {
         if (checkDemoMode()) return;
-        const opKey = `daily_reports:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const report = dailyReports.find(r => r.id === id);
-            if (!report || report.isTrashed) return;
-            const docRef = doc(db, "daily_reports", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextReport = { ...report, isTrashed: true };
+        const ref = doc(db, 'daily_reports', id);
+        const result = await runInventoryRecordTransaction(ref, readDailyReport, async (transaction, current) => {
+            if (Boolean(current.isTrashed) === isTrashed) return null;
+            const saleId = isTrashed || !current.linkedTrash ? current.linkedSaleId : current.linkedTrash.saleId;
+            const expenseId = isTrashed || !current.linkedTrash ? expenses.find(e => e.referenceId === id)?.id : current.linkedTrash.expenseId;
+            const saleRef = saleId ? doc(db, 'sales', saleId) : undefined;
+            const expenseRef = expenseId ? doc(db, 'expenses', expenseId) : undefined;
+            const saleSnapshot = saleRef ? await transaction.get(saleRef) : undefined;
+            const expenseSnapshot = expenseRef ? await transaction.get(expenseRef) : undefined;
+            const sale = saleSnapshot?.exists() ? readSaleRecord(saleSnapshot.data(), saleSnapshot.id) : undefined;
+            const expense = expenseSnapshot?.data();
+            const linkedTrash: NonNullable<DailyReport['linkedTrash']> = {};
+            let saleEffects: InventoryEffect[] = [];
+            if (saleRef && sale && Boolean(sale.isTrashed) !== isTrashed) {
+                const inventoryEffects = getSaleInventoryEffects({ ...sale, isTrashed: false }, products, retailStores);
+                saleEffects = diffInventoryEffects(isTrashed ? inventoryEffects : [], isTrashed ? [] : inventoryEffects);
+                transaction.update(saleRef, { isTrashed, inventoryEffects });
+                if (isTrashed) linkedTrash.saleId = saleRef.id;
+            }
+            if (expenseRef && expense?.referenceId === id && Boolean(expense.isTrashed) !== isTrashed) {
+                transaction.update(expenseRef, { isTrashed, updatedAt: serverTimestamp() });
+                if (isTrashed) linkedTrash.expenseId = expenseRef.id;
+            }
+            const next = { ...current, isTrashed, linkedTrash };
             const effects = diffInventoryEffects(
-                getDailyReportInventoryEffects(report, retailStores, products),
-                getDailyReportInventoryEffects(nextReport, retailStores, products),
+                getDailyReportInventoryEffects(current, retailStores, products),
+                getDailyReportInventoryEffects(next, retailStores, products),
             );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true });
-            const relatedExpense = expenses.find(e => e.referenceId === id);
-            if (relatedExpense) batch.update(doc(db, "expenses", relatedExpense.id), { isTrashed: true, updatedAt: serverTimestamp() });
-            appendInventoryEffectsToBatch(batch, effects, {
+            if ((effects.length + saleEffects.length) * 2 + 3 > 450) {
+                throw new Error('一度に更新する商品数が多すぎます。');
+            }
+            transaction.update(ref, { isTrashed, linkedTrash });
+            appendInventoryEffectsToBatch(transaction, effects, {
                 referenceId: id,
-                date: report.date,
+                date: current.date,
                 source: 'report',
-                remarks: '日報削除による在庫差し戻し',
+                remarks: isTrashed ? '日報削除による在庫差し戻し' : '日報復元による在庫反映',
             });
-
-            // 紐付くタイプB（卸）売上がある場合は同一バッチで連動削除
-            let linkedSaleNext: Sale | null = null;
-            let linkedSaleEffects: InventoryEffect[] = [];
-            if (report.linkedSaleId) {
-                const linkedSale = sales.find(s => s.id === report.linkedSaleId);
-                if (linkedSale && !linkedSale.isTrashed) {
-                    const saleRef = doc(db, "sales", linkedSale.id);
-                    const serverSaleSnap = await getDoc(saleRef);
-                    if (serverSaleSnap.exists() && serverSaleSnap.data()?.isTrashed !== true) {
-                        linkedSaleNext = { ...linkedSale, isTrashed: true };
-                        linkedSaleEffects = diffInventoryEffects(
-                            getSaleInventoryEffects(linkedSale, products, retailStores),
-                            getSaleInventoryEffects(linkedSaleNext, products, retailStores),
-                        );
-                        batch.update(saleRef, { isTrashed: true });
-                        appendInventoryEffectsToBatch(batch, linkedSaleEffects, {
-                            referenceId: linkedSale.id,
-                            date: new Date().toISOString().split('T')[0],
-                            source: 'sale',
-                            remarks: '日報削除に伴う連動売上の在庫差し戻し',
-                        });
-                    }
-                }
-            }
-
-            await batch.commit();
-            mutateDailyReports(prev => (prev || []).map(item => item.id === id ? nextReport : item), false);
-            if (linkedSaleNext) {
-                const updatedSale = linkedSaleNext;
-                mutateSales(prev => (prev || []).map(item => item.id === updatedSale.id ? updatedSale : item), false);
-            }
-            refreshInventoryCaches([...effects, ...linkedSaleEffects]);
-            mutateExpenses();
-            mutateDailyReports();
-            if (linkedSaleNext) mutateSales();
-        } finally {
-            inFlightTrashOps.delete(opKey);
+            if (sale) appendInventoryEffectsToBatch(transaction, saleEffects, {
+                referenceId: sale.id,
+                date: isTrashed ? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }) : sale.period.split('T')[0],
+                source: 'sale',
+                remarks: isTrashed ? '日報削除に伴う売上在庫の差し戻し' : '日報復元に伴う売上在庫の反映',
+            });
+            return { next, effects: [...effects, ...saleEffects] };
+        });
+        if (result) {
+            mutateDailyReports(prev => (prev || []).map(report => report.id === id ? result.next : report), false);
+            refreshInventoryCaches(result.effects);
         }
+        mutateDailyReports();
+        mutateSales();
+        mutateExpenses();
     };
 
-    const restoreDailyReport = async (id: string) => {
-        if (checkDemoMode()) return;
-        const opKey = `daily_reports:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const report = dailyReports.find(r => r.id === id);
-            if (!report || !report.isTrashed) return;
-            const docRef = doc(db, "daily_reports", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed !== true) return;
-            const nextReport = { ...report, isTrashed: false };
-            const effects = diffInventoryEffects(
-                getDailyReportInventoryEffects(report, retailStores, products),
-                getDailyReportInventoryEffects(nextReport, retailStores, products),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: false });
-            const relatedExpense = expenses.find(e => e.referenceId === id);
-            if (relatedExpense) batch.update(doc(db, "expenses", relatedExpense.id), { isTrashed: false, updatedAt: serverTimestamp() });
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: report.date,
-                source: 'report',
-                remarks: '日報復元による在庫反映',
-            });
-
-            // 紐付くタイプB（卸）売上がある場合は同一バッチで連動復元
-            let linkedSaleNext: Sale | null = null;
-            let linkedSaleEffects: InventoryEffect[] = [];
-            if (report.linkedSaleId) {
-                const linkedSale = sales.find(s => s.id === report.linkedSaleId);
-                if (linkedSale && linkedSale.isTrashed) {
-                    const saleRef = doc(db, "sales", linkedSale.id);
-                    const serverSaleSnap = await getDoc(saleRef);
-                    if (serverSaleSnap.exists() && serverSaleSnap.data()?.isTrashed === true) {
-                        linkedSaleNext = { ...linkedSale, isTrashed: false };
-                        linkedSaleEffects = diffInventoryEffects(
-                            getSaleInventoryEffects(linkedSale, products, retailStores),
-                            getSaleInventoryEffects(linkedSaleNext, products, retailStores),
-                        );
-                        batch.update(saleRef, { isTrashed: false });
-                        appendInventoryEffectsToBatch(batch, linkedSaleEffects, {
-                            referenceId: linkedSale.id,
-                            date: linkedSale.period.split('T')[0],
-                            source: 'sale',
-                            remarks: '日報復元に伴う連動売上の在庫反映',
-                        });
-                    }
-                }
-            }
-
-            await batch.commit();
-            mutateDailyReports(prev => (prev || []).map(item => item.id === id ? nextReport : item), false);
-            if (linkedSaleNext) {
-                const updatedSale = linkedSaleNext;
-                mutateSales(prev => (prev || []).map(item => item.id === updatedSale.id ? updatedSale : item), false);
-            }
-            refreshInventoryCaches([...effects, ...linkedSaleEffects]);
-            mutateExpenses();
-            mutateDailyReports();
-            if (linkedSaleNext) mutateSales();
-        } finally {
-            inFlightTrashOps.delete(opKey);
-        }
-    };
+    const deleteDailyReport = (id: string) => setDailyReportTrash(id, true);
+    const restoreDailyReport = (id: string) => setDailyReportTrash(id, false);
 
     const permanentlyDeleteDailyReport = async (id: string) => {
         if (checkDemoMode()) return;
-        const report = dailyReports.find(item => item.id === id);
-        if (report && !report.isTrashed) throw new Error('日報は先にゴミ箱へ移動してください。');
-        await deleteDoc(doc(db, "daily_reports", id));
+        const ref = doc(db, 'daily_reports', id);
+        await runInventoryRecordTransaction(ref, readDailyReport, (transaction, current) => {
+            if (!current.isTrashed) throw new Error('日報は先にゴミ箱へ移動してください。');
+            transaction.delete(ref);
+        });
         mutateDailyReports();
     };
 
-    const updateDailyReport = async (id: string, data: Partial<Omit<DailyReport, "id" | "createdAt">>) => {
+    const updateDailyReport = async (
+        id: string, data: Partial<Omit<DailyReport, "id" | "createdAt" | "isTrashed" | "linkedTrash" | "linkedSaleId">>,
+        wholesaleChange?: Omit<Sale, "id" | "updatedAt"> | null,
+    ) => {
         if (checkDemoMode()) return;
-        const currentReport = dailyReports.find(r => r.id === id);
-        if (!currentReport) return;
-        const newReport = { ...currentReport, ...data } as DailyReport;
-        const effects = diffInventoryEffects(
-            getDailyReportInventoryEffects(currentReport, retailStores, products),
-            getDailyReportInventoryEffects(newReport, retailStores, products),
-        );
-        const promotionExpense = getPromotionExpenseData(newReport);
-        const relatedExpense = expenses.find(e => e.referenceId === id);
-        const batch = writeBatch(db);
-        batch.update(doc(db, "daily_reports", id), { ...cleanObject(data), updatedAt: serverTimestamp() });
-        appendInventoryEffectsToBatch(batch, effects, {
-            referenceId: id,
-            date: newReport.date,
-            source: 'report',
-            remarks: '日報更新による在庫差分反映',
+        const ref = doc(db, 'daily_reports', id);
+        const result = await runInventoryRecordTransaction(ref, readDailyReport, async (transaction, current) => {
+            if (current.isTrashed) throw new Error('ゴミ箱内の日報は復元してから編集してください。');
+            const patch = cleanObject(data) as typeof data;
+            const next = { ...current, ...patch };
+            const saleRef = wholesaleChange !== undefined && current.linkedSaleId ? doc(db, 'sales', current.linkedSaleId) : undefined;
+            const saleSnapshot = saleRef ? await transaction.get(saleRef) : undefined;
+            const currentSale = saleSnapshot?.exists() ? readSaleRecord(saleSnapshot.data(), saleSnapshot.id) : undefined;
+            const relatedExpense = expenses.find(e => e.referenceId === id);
+            const expenseRef = relatedExpense ? doc(db, 'expenses', relatedExpense.id) : doc(collection(db, 'expenses'));
+            const expenseSnapshot = await transaction.get(expenseRef);
+            const promotionExpense = getPromotionExpenseData(next);
+            const effects = diffInventoryEffects(
+                getDailyReportInventoryEffects(current, retailStores, products),
+                getDailyReportInventoryEffects(next, retailStores, products),
+            );
+            let saleEffects: InventoryEffect[] = [];
+            if (saleRef && currentSale && !currentSale.isTrashed) {
+                const oldEffects = getSaleInventoryEffects(currentSale, products, retailStores);
+                if (wholesaleChange) {
+                    const nextSale = { ...currentSale, ...wholesaleChange, inventoryEffects: undefined };
+                    const inventoryEffects = getUpdatedSaleInventoryEffects(currentSale, nextSale, products, retailStores);
+                    transaction.update(saleRef, { ...cleanObject(wholesaleChange), inventoryEffects, updatedAt: serverTimestamp() });
+                    saleEffects = diffInventoryEffects(oldEffects, inventoryEffects);
+                } else if (wholesaleChange === null) {
+                    transaction.update(saleRef, { isTrashed: true, inventoryEffects: oldEffects });
+                    saleEffects = diffInventoryEffects(oldEffects, []);
+                }
+            }
+            if ((effects.length + saleEffects.length) * 2 + 3 > 450) {
+                throw new Error('一度に更新する商品数が多すぎます。');
+            }
+            transaction.update(ref, { ...patch, updatedAt: serverTimestamp() });
+            if (expenseSnapshot.exists() && promotionExpense.amount === 0) {
+                transaction.update(expenseRef, { isTrashed: true, updatedAt: serverTimestamp() });
+            } else if (promotionExpense.amount > 0) {
+                transaction.set(expenseRef, {
+                    id: expenseRef.id,
+                    date: next.date,
+                    type: '支払',
+                    category: '広告宣伝費',
+                    paymentMethod: '小口現金',
+                    ...promotionExpense,
+                    referenceId: id,
+                    isAnalyzed: expenseSnapshot.data()?.isAnalyzed ?? false,
+                    isConfirmed: expenseSnapshot.data()?.isConfirmed ?? true,
+                    isTrashed: false,
+                    ...(expenseSnapshot.exists() ? {} : { createdAt: serverTimestamp() }),
+                    updatedAt: serverTimestamp(),
+                }, { merge: true });
+            }
+            appendInventoryEffectsToBatch(transaction, effects, {
+                referenceId: id, date: next.date, source: 'report', remarks: '日報更新による在庫差分反映',
+            });
+            if (saleRef) appendInventoryEffectsToBatch(transaction, saleEffects, {
+                referenceId: saleRef.id, date: next.date, source: 'sale', remarks: '日報更新による卸売上の在庫差分反映',
+            });
+            return { next, effects: [...effects, ...saleEffects] };
         });
-        if (relatedExpense && promotionExpense.amount === 0) {
-            batch.update(doc(db, "expenses", relatedExpense.id), { isTrashed: true, updatedAt: serverTimestamp() });
-        } else if (promotionExpense.amount > 0) {
-            const expenseRef = relatedExpense ? doc(db, "expenses", relatedExpense.id) : doc(collection(db, "expenses"));
-            batch.set(expenseRef, {
-                id: expenseRef.id,
-                date: newReport.date,
-                type: '支払',
-                category: '広告宣伝費',
-                paymentMethod: '小口現金',
-                ...promotionExpense,
-                referenceId: id,
-                isAnalyzed: relatedExpense?.isAnalyzed ?? false,
-                isConfirmed: relatedExpense?.isConfirmed ?? true,
-                isTrashed: false,
-                ...(relatedExpense ? {} : { createdAt: serverTimestamp() }),
-                updatedAt: serverTimestamp(),
-            }, { merge: true });
-        }
-        await batch.commit();
-        mutateDailyReports(dailyReports.map(r => r.id === id ? newReport : r), false);
-        refreshInventoryCaches(effects);
+        if (!result) throw new Error('対象の日報が見つかりません。');
+        mutateDailyReports(prev => (prev || []).map(report => report.id === id ? result.next : report), false);
+        refreshInventoryCaches(result.effects);
+        mutateSales();
         mutateExpenses();
         mutateDailyReports();
     };
@@ -2238,245 +2151,227 @@ export function useStore() {
         });
     };
 
-    const updateIssuedDocument = async (id: string, data: Partial<Omit<IssuedDocument, 'id' | 'createdAt'>>) => {
-        const oldDoc = issuedDocuments.find(d => d.id === id);
-        if (!oldDoc) throw new Error('更新対象の帳票が見つかりません。');
-        const oldEffects = getPersistedDeliveryNoteEffects(oldDoc);
-        const nextWithoutSnapshot = { ...oldDoc, ...data, inventoryEffects: undefined } as IssuedDocument;
-        const wasLegacyUntrackedIssuedNote = oldDoc.type === 'delivery_note'
-            && oldDoc.status === 'issued'
-            && oldDoc.inventoryEffects === undefined
-            && !stockMovements.some(movement => movement.referenceId === oldDoc.id);
-        const remainsIssuedDeliveryNote = nextWithoutSnapshot.type === 'delivery_note'
-            && nextWithoutSnapshot.status === 'issued'
-            && !nextWithoutSnapshot.isTrashed;
-        const newEffects = wasLegacyUntrackedIssuedNote && remainsIssuedDeliveryNote
-            ? []
-            : getDeliveryNoteInventoryEffects(nextWithoutSnapshot, products, retailStores);
-        const nextDoc = { ...nextWithoutSnapshot, inventoryEffects: newEffects };
-        const effects = diffInventoryEffects(oldEffects, newEffects);
-        const batch = writeBatch(db);
-        batch.update(doc(db, 'issued_documents', id), cleanObject({ ...data, inventoryEffects: newEffects }));
-        appendInventoryEffectsToBatch(batch, effects, {
-            referenceId: id,
-            date: nextDoc.issuedDate,
-            source: 'document',
-            remarks: `納品書更新 (${nextDoc.docNumber}) による在庫差分反映`,
+    const updateIssuedDocument = async (id: string, data: Partial<Omit<IssuedDocument, 'id' | 'createdAt' | 'isTrashed'>>) => {
+        if (checkIsDemoMode()) throw new DemoModeError();
+        const ref = doc(db, 'issued_documents', id);
+        const result = await runInventoryRecordTransaction(ref, readIssuedDocument, async (transaction, current) => {
+            if (current.isTrashed) throw new Error('ゴミ箱内の帳票は復元してから編集してください。');
+            const patch = cleanObject(data) as typeof data;
+            const next = { ...current, ...patch };
+            const changesInvoiceTerms = current.type === 'invoice' && (
+                next.type !== current.type || next.status !== current.status || next.totalAmount !== current.totalAmount
+            );
+            if (changesInvoiceTerms) {
+                const payments = await readInvoicePayments(id);
+                const paid = payments.filter(payment => !payment.isTrashed).reduce((sum, payment) => sum + payment.amount, 0);
+                if (paid > 0 && (next.type !== 'invoice' || next.status === 'draft' || next.totalAmount < paid)) {
+                    throw new Error('入金済みの金額を下回る変更や、入金済み請求書の種別・発行状態の変更はできません。');
+                }
+                if (paid > 0) {
+                    next.fulfillmentStatus = paid >= next.totalAmount ? 'paid' : 'sent';
+                    patch.fulfillmentStatus = next.fulfillmentStatus;
+                }
+            }
+
+            const oldEffects = getPersistedDeliveryNoteEffects(current);
+            const before = getDeliveryNoteInventoryEffects({ ...current, inventoryEffects: undefined }, products, retailStores);
+            const after = getDeliveryNoteInventoryEffects({ ...next, inventoryEffects: undefined }, products, retailStores);
+            const legacyUntracked = current.type === 'delivery_note' && current.status === 'issued'
+                && current.inventoryEffects === undefined && !stockMovements.some(movement => movement.referenceId === id);
+            const keepEffects = diffInventoryEffects(before, after).length === 0
+                || (legacyUntracked && next.type === 'delivery_note' && next.status === 'issued');
+            next.inventoryEffects = keepEffects ? oldEffects : after;
+            const effects = diffInventoryEffects(oldEffects, next.inventoryEffects);
+            transaction.update(ref, { ...patch, inventoryEffects: next.inventoryEffects });
+            appendInventoryEffectsToBatch(transaction, effects, {
+                referenceId: id,
+                date: next.issuedDate,
+                source: 'document',
+                remarks: `納品書更新 (${next.docNumber}) による在庫差分反映`,
+            });
+            return { next, effects };
         });
-        await batch.commit();
-        mutateIssuedDocuments(issuedDocuments.map(d => d.id === id ? nextDoc : d), false);
-        refreshInventoryCaches(effects);
+        if (!result) throw new Error('更新対象の帳票が見つかりません。');
+        mutateIssuedDocuments(prev => (prev || []).map(document => document.id === id ? result.next : document), false);
+        refreshInventoryCaches(result.effects);
         mutateIssuedDocuments();
     };
-    
-    const deleteIssuedDocument = async (id: string) => {
+
+    const readIssuedDocument = (data: Record<string, unknown>, id: string) => ({ ...data, id } as IssuedDocument);
+
+    const readInvoicePayments = async (invoiceId: string) =>
+        await readInvoicePaymentRecords(db, invoiceId) as InvoicePayment[];
+
+    const setIssuedDocumentTrash = async (id: string, isTrashed: boolean) => {
         if (checkDemoMode()) return;
-        const opKey = `issued_documents:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const oldDoc = issuedDocuments.find(d => d.id === id);
-            if (!oldDoc) return;
-            if (oldDoc.isTrashed) return;
-            const docRef = doc(db, 'issued_documents', id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextDoc = { ...oldDoc, isTrashed: true };
-            const oldEffects = getPersistedDeliveryNoteEffects(oldDoc);
-            const effects = diffInventoryEffects(
-                oldEffects,
-                getDeliveryNoteInventoryEffects(nextDoc, products, retailStores),
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true, inventoryEffects: oldEffects });
-            const linkedPayments = oldDoc.type === 'invoice'
-                ? invoicePayments.filter(payment => payment.invoiceId === id && !payment.isTrashed)
-                : [];
-            if ((effects.length * 2) + linkedPayments.length + 1 > 450) {
-                throw new Error('関連する入金記録が多すぎるため、一度に削除できません。');
+        const ref = doc(db, 'issued_documents', id);
+        const result = await runInventoryRecordTransaction(ref, readIssuedDocument, async (transaction, current) => {
+            if (Boolean(current.isTrashed) === isTrashed) return null;
+            const inventoryEffects = getPersistedDeliveryNoteEffects({ ...current, isTrashed: false });
+            const effects = diffInventoryEffects(isTrashed ? inventoryEffects : [], isTrashed ? [] : inventoryEffects);
+            const payments = current.type === 'invoice' ? await readInvoicePayments(id) : [];
+            const linked = payments.filter(p => isTrashed ? !p.isTrashed : p.isTrashed && p.trashedWithInvoice);
+            if ((effects.length * 2) + linked.length + 1 > 450) throw new Error('関連記録が多すぎるため一括で処理できません。');
+            transaction.update(ref, { isTrashed, inventoryEffects });
+            for (const payment of linked) {
+                transaction.update(doc(db, 'invoice_payments', payment.id), { isTrashed, trashedWithInvoice: isTrashed });
             }
-            for (const payment of linkedPayments) {
-                batch.update(doc(db, 'invoice_payments', payment.id), {
-                    isTrashed: true,
-                    trashedWithInvoice: true,
-                });
-            }
-            appendInventoryEffectsToBatch(batch, effects, {
+            appendInventoryEffectsToBatch(transaction, effects, {
                 referenceId: id,
-                date: new Date().toISOString().split('T')[0],
+                date: isTrashed ? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' }) : current.issuedDate,
                 source: 'document',
-                remarks: `納品書削除 (${oldDoc.docNumber}) による在庫差し戻し`,
+                remarks: `納品書${isTrashed ? '削除' : '復元'} (${current.docNumber}) による在庫反映`,
             });
-            await batch.commit();
-            mutateIssuedDocuments(prev => (prev || []).map(item => item.id === id ? nextDoc : item), false);
-            if (linkedPayments.length) {
-                mutateInvoicePayments(prev => (prev || []).map(payment => linkedPayments.some(linked => linked.id === payment.id)
-                    ? { ...payment, isTrashed: true, trashedWithInvoice: true }
-                    : payment), false);
-            }
-            refreshInventoryCaches(effects);
-            mutateIssuedDocuments();
-            if (linkedPayments.length) mutateInvoicePayments();
-        } finally {
-            inFlightTrashOps.delete(opKey);
+            return { effects, next: { ...current, isTrashed, inventoryEffects } };
+        });
+        if (result) {
+            mutateIssuedDocuments(prev => (prev || []).map(item => item.id === id ? result.next : item), false);
+            refreshInventoryCaches(result.effects);
         }
+        mutateInvoicePayments();
+        mutateIssuedDocuments();
     };
 
-
-    const restoreIssuedDocument = async (id: string) => {
-        if (checkDemoMode()) return;
-        const opKey = `issued_documents:${id}`;
-        if (inFlightTrashOps.has(opKey)) return;
-        inFlightTrashOps.add(opKey);
-        try {
-            const docToRestore = issuedDocuments.find(d => d.id === id);
-            if (!docToRestore || !docToRestore.isTrashed) return;
-            const docRef = doc(db, 'issued_documents', id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed !== true) return;
-            const hasHistory = stockMovements.some(movement => movement.referenceId === docToRestore.id);
-            const persistedEffects = docToRestore.inventoryEffects !== undefined
-                ? mergeInventoryEffects(docToRestore.inventoryEffects)
-                : (hasHistory
-                    ? getDeliveryNoteInventoryEffects({ ...docToRestore, isTrashed: false }, products, retailStores)
-                    : []);
-            const nextDoc = { ...docToRestore, isTrashed: false, inventoryEffects: persistedEffects };
-            const effects = diffInventoryEffects(
-                getDeliveryNoteInventoryEffects(docToRestore, products, retailStores),
-                persistedEffects,
-            );
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: false, inventoryEffects: persistedEffects });
-            const linkedPayments = docToRestore.type === 'invoice'
-                ? invoicePayments.filter(payment => payment.invoiceId === id && payment.isTrashed && payment.trashedWithInvoice)
-                : [];
-            if ((effects.length * 2) + linkedPayments.length + 1 > 450) {
-                throw new Error('関連する入金記録が多すぎるため、一度に復元できません。');
-            }
-            for (const payment of linkedPayments) {
-                batch.update(doc(db, 'invoice_payments', payment.id), {
-                    isTrashed: false,
-                    trashedWithInvoice: false,
-                });
-            }
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: nextDoc.issuedDate,
-                source: 'document',
-                remarks: `納品書復元 (${nextDoc.docNumber}) による在庫再反映`,
-            });
-            await batch.commit();
-            mutateIssuedDocuments(prev => (prev || []).map(item => item.id === id ? nextDoc : item), false);
-            if (linkedPayments.length) {
-                mutateInvoicePayments(prev => (prev || []).map(payment => linkedPayments.some(linked => linked.id === payment.id)
-                    ? { ...payment, isTrashed: false, trashedWithInvoice: false }
-                    : payment), false);
-            }
-            refreshInventoryCaches(effects);
-            mutateIssuedDocuments();
-            if (linkedPayments.length) mutateInvoicePayments();
-        } finally {
-            inFlightTrashOps.delete(opKey);
-        }
-    };
-
+    const deleteIssuedDocument = (id: string) => setIssuedDocumentTrash(id, true);
+    const restoreIssuedDocument = (id: string) => setIssuedDocumentTrash(id, false);
 
     const permanentlyDeleteIssuedDocument = async (id: string) => {
-        const target = issuedDocuments.find(item => item.id === id);
-        if (target && !target.isTrashed) {
-            throw new Error('帳票は先にゴミ箱へ移動してください。');
-        }
-        await deleteDoc(doc(db, 'issued_documents', id));
+        if (checkDemoMode()) return;
+        const ref = doc(db, 'issued_documents', id);
+        await runInventoryRecordTransaction(ref, readIssuedDocument, (transaction, current) => {
+            if (!current.isTrashed) throw new Error('帳票は先にゴミ箱へ移動してください。');
+            transaction.delete(ref);
+        });
         mutateIssuedDocuments();
     };
 
     // --- Invoice Payment Actions ---
-    const addInvoicePayment = async (data: Omit<InvoicePayment, 'id' | 'createdAt'>): Promise<InvoicePayment> => {
+    type PaymentEdit = Partial<Omit<InvoicePayment, 'id' | 'createdAt' | 'invoiceId' | 'isTrashed' | 'trashedWithInvoice'>>;
+    type PaymentReceipt = Omit<IssuedDocument, 'id' | 'createdAt' | 'sourceDocId'> & { type: 'receipt' };
+
+    const commitInvoicePayment = async (
+        invoiceId: string, id: string, change: PaymentEdit & { isTrashed?: boolean },
+        newPayment?: { payment: InvoicePayment; receipt?: PaymentReceipt }, purge = false,
+    ) => {
         if (checkIsDemoMode()) throw new DemoModeError();
-        const invoice = issuedDocuments.find(item => item.id === data.invoiceId && !item.isTrashed && item.type === 'invoice');
-        if (!invoice) throw new Error('入金対象の請求書が見つかりません。');
-        const existingForInvoice = invoicePayments.filter(item => item.invoiceId === data.invoiceId && !item.isTrashed);
-        const paymentError = getInvoicePaymentError(
-            invoice.totalAmount,
-            existingForInvoice,
-            data.amount,
-        );
-        if (paymentError) throw new Error(paymentError);
-        const newRef = doc(collection(db, 'invoice_payments'));
-        const newPayment: InvoicePayment = { id: newRef.id, ...data, createdAt: new Date().toISOString() };
-        const cumulativePaid = existingForInvoice.reduce((sum, item) => sum + (item.amount || 0), 0) + data.amount;
-        const shouldMarkPaid = cumulativePaid >= invoice.totalAmount && invoice.fulfillmentStatus !== 'paid';
-
-        const batch = writeBatch(db);
-        batch.set(newRef, { ...cleanObject(data), createdAt: serverTimestamp() });
-        if (shouldMarkPaid) {
-            batch.update(doc(db, 'issued_documents', invoice.id), { fulfillmentStatus: 'paid' });
+        const ref = doc(db, 'issued_documents', invoiceId);
+        const paymentRef = doc(db, 'invoice_payments', id);
+        const receiptRef = newPayment?.receipt ? doc(collection(db, 'issued_documents')) : undefined;
+        const result = await runInventoryRecordTransaction(ref, readIssuedDocument, async (transaction, invoice) => {
+            const payments = await readInvoicePayments(invoiceId);
+            const current = payments.find(p => p.id === id);
+            if (purge) {
+                if (!current?.isTrashed) throw new Error('入金記録は先にゴミ箱へ移動してください。');
+                transaction.update(ref, { paymentUpdatedAt: serverTimestamp() });
+                transaction.delete(paymentRef);
+                return { payment: null, fulfillmentStatus: invoice.fulfillmentStatus };
+            }
+            if (invoice.type !== 'invoice' || invoice.isTrashed) throw new Error('有効な請求書が見つかりません。');
+            if (invoice.status === 'draft' && (newPayment || change.isTrashed === false)) {
+                throw new Error('入金登録・復元の前に請求書を発行してください。');
+            }
+            const base = newPayment?.payment ?? current;
+            if (!base) throw new Error('入金記録が見つかりません。');
+            const patch = cleanObject(change) as typeof change;
+            const next = { ...base, ...patch };
+            if (patch.isTrashed !== undefined) next.trashedWithInvoice = false;
+            if (!next.isTrashed) {
+                const error = getInvoicePaymentError(invoice.totalAmount, payments, next.amount, id);
+                if (error) throw new Error(error);
+            }
+            const paid = payments.filter(p => !p.isTrashed && p.id !== id)
+                .reduce((sum, p) => sum + p.amount, 0) + (next.isTrashed ? 0 : next.amount);
+            const fulfillmentStatus: IssuedDocument['fulfillmentStatus'] = paid >= invoice.totalAmount ? 'paid'
+                : invoice.fulfillmentStatus === 'paid' ? 'sent' : invoice.fulfillmentStatus ?? 'pending';
+            // 入金操作は必ず親の帳票も更新する。競合時は最新の入金明細を読み直す。
+            transaction.update(ref, { fulfillmentStatus, paymentUpdatedAt: serverTimestamp() });
+            if (newPayment) {
+                next.transactionId = invoice.transactionId ?? next.transactionId;
+                transaction.set(paymentRef, { ...cleanObject(next), createdAt: serverTimestamp() });
+                if (receiptRef && newPayment.receipt) {
+                    transaction.set(receiptRef, {
+                        ...cleanObject(newPayment.receipt), sourceDocId: id, createdAt: serverTimestamp(),
+                    });
+                }
+            } else {
+                transaction.update(paymentRef, patch.isTrashed === undefined ? patch : { ...patch, trashedWithInvoice: false });
+            }
+            return { payment: next, fulfillmentStatus };
+        });
+        if (!result && purge) {
+            await runInventoryRecordTransaction(paymentRef, data => data, (transaction, payment) => {
+                if (!payment.isTrashed || payment.invoiceId !== invoiceId) {
+                    throw new Error('入金記録は先にゴミ箱へ移動してください。');
+                }
+                transaction.delete(paymentRef);
+            });
+            mutateInvoicePayments();
+            return null;
         }
-        await batch.commit();
-
-        mutateInvoicePayments(prev => [newPayment, ...(prev || [])], false);
-        if (shouldMarkPaid) {
-            mutateIssuedDocuments(prev => (prev || []).map(d => d.id === invoice.id ? { ...d, fulfillmentStatus: 'paid' } : d), false);
-        }
+        if (!result) throw new Error('入金対象の請求書が見つかりません。');
+        mutateInvoicePayments(prev => {
+            const remaining = (prev || []).filter(payment => payment.id !== id);
+            return result.payment ? [result.payment, ...remaining] : remaining;
+        }, false);
+        mutateIssuedDocuments(prev => (prev || []).map(document => document.id === invoiceId
+            ? { ...document, fulfillmentStatus: result.fulfillmentStatus, paymentUpdatedAt: new Date().toISOString() } : document), false);
         mutateInvoicePayments();
-        if (shouldMarkPaid) mutateIssuedDocuments();
-        return newPayment;
+        mutateIssuedDocuments();
+        return result.payment;
     };
 
-    const updateInvoicePayment = async (id: string, data: Partial<Omit<InvoicePayment, 'id' | 'createdAt'>>) => {
+    const addInvoicePayment = async (
+        data: Omit<InvoicePayment, 'id' | 'createdAt'>,
+        receipt?: PaymentReceipt,
+    ): Promise<InvoicePayment> => {
+        if (!data.invoiceId) throw new Error('入金対象の請求書を指定してください。');
+        const id = doc(collection(db, 'invoice_payments')).id;
+        const payment = await commitInvoicePayment(data.invoiceId, id, {}, {
+            payment: { ...data, id, isTrashed: false, createdAt: new Date().toISOString() },
+            receipt,
+        });
+        if (!payment) throw new Error('入金記録を登録できませんでした。');
+        return payment;
+    };
+
+    const changeExistingInvoicePayment = async (id: string, change: PaymentEdit & { isTrashed?: boolean }, purge = false) => {
         if (checkIsDemoMode()) throw new DemoModeError();
-        const current = invoicePayments.find(item => item.id === id);
-        if (!current) throw new Error('更新対象の入金記録が見つかりません。');
-        const next = { ...current, ...data };
-        const invoice = issuedDocuments.find(item => item.id === next.invoiceId && !item.isTrashed && item.type === 'invoice');
-        if (!invoice) throw new Error('入金対象の請求書が見つかりません。');
-        const paymentError = getInvoicePaymentError(
-            invoice.totalAmount,
-            invoicePayments.filter(item => item.invoiceId === next.invoiceId && !item.isTrashed),
-            next.amount,
-            id,
-        );
-        if (paymentError) throw new Error(paymentError);
-        mutateInvoicePayments(prev => (prev || []).map(p => p.id === id ? { ...p, ...data } : p), false);
-        await updateDoc(doc(db, 'invoice_payments', id), cleanObject(data));
-        mutateInvoicePayments();
+        const snapshot = await getDoc(doc(db, 'invoice_payments', id));
+        const invoiceId = snapshot.data()?.invoiceId;
+        if (!invoiceId) throw new Error('入金対象の請求書が見つかりません。');
+        await commitInvoicePayment(invoiceId, id, change, undefined, purge);
     };
 
-    const deleteInvoicePayment = async (id: string) => {
-        await updateDoc(doc(db, 'invoice_payments', id), { isTrashed: true });
-        mutateInvoicePayments();
-    };
-
-    const restoreInvoicePayment = async (id: string) => {
-        await updateDoc(doc(db, 'invoice_payments', id), { isTrashed: false });
-        mutateInvoicePayments();
-    };
-
-    const permanentlyDeleteInvoicePayment = async (id: string) => {
-        mutateInvoicePayments(invoicePayments.filter(p => p.id !== id), false);
-        await deleteDoc(doc(db, "invoice_payments", id));
-        mutateInvoicePayments();
-    };
+    const updateInvoicePayment = (id: string, data: PaymentEdit) => changeExistingInvoicePayment(id, data);
+    const deleteInvoicePayment = (id: string) => changeExistingInvoicePayment(id, { isTrashed: true });
+    const restoreInvoicePayment = (id: string) => changeExistingInvoicePayment(id, { isTrashed: false });
+    const permanentlyDeleteInvoicePayment = (id: string) => changeExistingInvoicePayment(id, {}, true);
 
     // --- Transaction Actions ---
-
-    // 計算済みの transactions を導出
     const transactions = useMemo(() => {
         const activeInvoiceIds = new Set(issuedDocuments
-            .filter(document => document.type === 'invoice' && !document.isTrashed)
+            .filter(document => document.type === 'invoice' && document.status !== 'draft' && !document.isTrashed)
             .map(document => document.id));
-        return rawTransactions.map(t => {
-            const payments = invoicePayments.filter(p =>
-                p.transactionId === t.id && !p.isTrashed && activeInvoiceIds.has(p.invoiceId),
+        const trackedTransactionIds = new Set(issuedDocuments
+            .filter(document => document.type === 'invoice' && document.paymentUpdatedAt)
+            .map(document => document.transactionId));
+        const invoiceTransactionIds = new Map(issuedDocuments
+            .filter(document => document.type === 'invoice')
+            .map(document => [document.id, document.transactionId]));
+        return rawTransactions.map(transaction => {
+            const payments = invoicePayments.filter(payment =>
+                (invoiceTransactionIds.get(payment.invoiceId) ?? payment.transactionId) === transaction.id
             );
-            const paidAmount = payments.length > 0
-                ? payments.reduce((sum, p) => sum + p.amount, 0)
-                : (t.paidAmount || 0);
-            return {
-                ...t,
-                paidAmount,
-                balanceAmount: Math.max(0, t.totalAmount - paidAmount)
-            };
+            const hasPaymentHistory = payments.length > 0 || trackedTransactionIds.has(transaction.id);
+            const summary = getTransactionPaymentSummary(
+                transaction.totalAmount, hasPaymentHistory ? 0 : transaction.paidAmount || 0, payments, activeInvoiceIds,
+            );
+            let transactionStatus = transaction.transactionStatus;
+            if (hasPaymentHistory && transactionStatus !== '完了') {
+                if (summary.paidAmount > 0) transactionStatus = summary.balanceAmount === 0 ? '入金済' : '一部入金';
+                else if (transactionStatus === '入金済' || transactionStatus === '一部入金') transactionStatus = '請求済';
+            }
+            return { ...transaction, ...summary, transactionStatus };
         });
     }, [rawTransactions, invoicePayments, issuedDocuments]);
 
