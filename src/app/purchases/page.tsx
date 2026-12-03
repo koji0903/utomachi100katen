@@ -1,5 +1,6 @@
 "use client";
 
+import { japanDate } from "@/lib/businessDate";
 import { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -100,7 +101,7 @@ function PurchasesPageContent() {
                         supplierId,
                         items,
                         totalAmount,
-                        orderDate: new Date().toISOString().split('T')[0],
+                        orderDate: japanDate(),
                         expectedArrivalDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // Default 7 days
                     });
                 }
@@ -121,6 +122,8 @@ function PurchasesPageContent() {
         }
     };
 
+    const event = searchParams.get("event");
+    const eventLabel = event === "received" ? "入荷" : event === "paid" ? "支払" : event === "ordered" ? "発注" : "記録";
     const filterDate = searchParams.get("date");
 
     if (!isLoaded) return <div className="p-8">読み込み中...</div>;
@@ -137,7 +140,7 @@ function PurchasesPageContent() {
             const matchesSearch = itemsMatches || (supplier?.name || "").toLowerCase().includes(searchQuery.toLowerCase());
 
             // Date filter
-            const matchesDate = matchesPurchaseDate(purchase, filterDate);
+            const matchesDate = matchesPurchaseDate(purchase, filterDate, event);
 
             // Status filter
             const matchesStatus = statusFilter === "all"
@@ -178,7 +181,7 @@ function PurchasesPageContent() {
         const update: Partial<Purchase> = { status: nextStatus };
 
         // Auto-initialize receivedQuantity if switching to received/paid/partially_received without data
-        if (nextStatus === 'received' || nextStatus === 'paid') {
+        if (nextStatus === 'received') {
             update.items = (purchase.items || []).map(item => ({
                 ...item,
                 receivedQuantity: item.quantity
@@ -189,10 +192,10 @@ function PurchasesPageContent() {
 
         // Auto-set dates (or reset them if looping back)
         if (nextStatus === 'received' || nextStatus === 'partially_received') {
-            update.receivedDate = new Date().toISOString().split('T')[0];
+            update.receivedDate = japanDate();
             update.arrivalDate = update.receivedDate;
         } else if (nextStatus === 'paid') {
-            update.paymentDate = new Date().toISOString().split('T')[0];
+            update.paymentDate = japanDate();
         } else if (nextStatus === 'ordered_pending') {
             // Reset dates and received quantities when looping back
             update.receivedDate = "";
@@ -208,7 +211,7 @@ function PurchasesPageContent() {
     };
 
     const handleQuickArrivalCheck = async (purchase: Purchase, checked: boolean) => {
-        const today = new Date().toISOString().split('T')[0];
+        const today = japanDate();
         if (checked) {
             await updatePurchase(purchase.id, {
                 status: 'received',
@@ -321,7 +324,7 @@ function PurchasesPageContent() {
                                 </Link>
                             )}
                             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-                                {filterDate ? `${filterDate.replace(/-/g, "/")} の記録` : "仕入管理"}
+                                {filterDate ? `${filterDate.replace(/-/g, "/")} の${eventLabel}` : "仕入管理"}
                             </h1>
                         </div>
                         <p className="text-slate-500 text-sm">仕入先への発注から入荷、直接入荷の管理を一元化します。</p>

@@ -187,13 +187,13 @@ export function DocumentPreviewModal({
         const filteredPurchases = purchases.filter(p => {
             if (p.isTrashed) return false;
             const matchSupplier = supplierId ? p.supplierId === supplierId : true;
-            const dateStr = p.arrivalDate || p.orderDate;
+            const dateStr = p.receivedDate || p.arrivalDate || p.orderDate;
             const matchMonth = month ? dateStr?.startsWith(month) : true;
             return matchSupplier && (p.status === "received" || p.status === "paid") && matchMonth;
         });
 
         for (const p of filteredPurchases) {
-            const date = p.arrivalDate || p.orderDate || "";
+            const date = p.receivedDate || p.arrivalDate || p.orderDate || "";
             if (p.items && p.items.length > 0) {
                 // New logic: iterate over items
                 for (const item of p.items) {

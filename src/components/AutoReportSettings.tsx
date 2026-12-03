@@ -9,7 +9,7 @@ import {
     ChevronRight, ArrowRight
 } from "lucide-react";
 import { useStore, DEFAULT_REPORT_CONFIG } from "@/lib/store";
-import { generateReportData, ReportData } from "@/lib/reportUtils";
+import { generateReportData } from "@/lib/reportUtils";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
 
 const BRAND = "#b27f79";
@@ -18,7 +18,7 @@ const BRAND_LIGHT = "#fdf5f5";
 export function AutoReportSettings() {
     const {
         reportConfig, updateReportConfig,
-        sales, products, retailStores, dailyReports, spotRecipients
+        unifiedSales, products, retailStores, spotRecipients
     } = useStore();
 
     const [isSaving, setIsSaving] = useState(false);
@@ -35,8 +35,8 @@ export function AutoReportSettings() {
     }, [reportConfig.emailRecipient, localEmail]);
 
     const reportData = useMemo(() => {
-        return generateReportData(sales, products, retailStores, dailyReports, spotRecipients);
-    }, [sales, products, retailStores, dailyReports, spotRecipients]);
+        return generateReportData(unifiedSales, products, retailStores, spotRecipients);
+    }, [unifiedSales, products, retailStores, spotRecipients]);
 
     const handleSave = async (updates: Partial<typeof reportConfig>) => {
         setIsSaving(true);
@@ -246,9 +246,9 @@ export function AutoReportSettings() {
                             <div className="p-3 bg-blue-50 rounded-xl border border-blue-100">
                                 <div className="text-[10px] text-blue-500 font-bold uppercase tracking-wider mb-1">今週の売上</div>
                                 <div className="text-lg font-black text-blue-900">¥{reportData.weeklySales.currentAmount.toLocaleString()}</div>
-                                <div className={`text-[10px] font-bold mt-1 flex items-center gap-1 ${reportData.weeklySales.growthRate >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                    {reportData.weeklySales.growthRate >= 0 ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
-                                    前週比 {Math.abs(reportData.weeklySales.growthRate).toFixed(1)}%
+                                <div className={`text-[10px] font-bold mt-1 flex items-center gap-1 ${(reportData.weeklySales.growthRate ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                    {reportData.weeklySales.growthRate === null ? <Minus className="w-2.5 h-2.5" /> : reportData.weeklySales.growthRate >= 0 ? <TrendingUp className="w-2.5 h-2.5" /> : <TrendingDown className="w-2.5 h-2.5" />}
+                                    前週比 {reportData.weeklySales.growthRate === null ? '算出不可' : `${reportData.weeklySales.growthRate.toFixed(1)}%`}
                                 </div>
                             </div>
 
@@ -299,14 +299,14 @@ export function AutoReportSettings() {
                                     <div className="p-4 bg-slate-50 rounded-2xl space-y-1">
                                         <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">今週の総売上（税込）</div>
                                         <div className="text-2xl font-black text-slate-900">¥{reportData.weeklySales.currentAmount.toLocaleString()}</div>
-                                        <div className={`text-xs font-bold flex items-center gap-1 ${reportData.weeklySales.growthRate >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                                            {reportData.weeklySales.growthRate >= 0 ? '▲' : '▼'} {Math.abs(reportData.weeklySales.growthRate).toFixed(1)}% <span className="text-slate-400 font-normal ml-1">前週比</span>
+                                        <div className={`text-xs font-bold flex items-center gap-1 ${(reportData.weeklySales.growthRate ?? 0) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                            {reportData.weeklySales.growthRate === null ? '算出不可' : `${reportData.weeklySales.growthRate.toFixed(1)}%`} <span className="text-slate-400 font-normal ml-1">前週比</span>
                                         </div>
                                     </div>
                                     <div className="p-4 bg-slate-50 rounded-2xl space-y-1">
                                         <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">来週の売上予測</div>
                                         <div className="text-2xl font-black text-slate-900">¥{reportData.forecast.nextWeekPredictedAmount.toLocaleString()}</div>
-                                        <div className="text-xs text-slate-400">トレンド: {reportData.forecast.trend === 'up' ? '上昇基調' : reportData.forecast.trend === 'down' ? '低下基調' : '横ばい'}</div>
+                                        <div className="text-xs text-slate-400">トレンド: {reportData.forecast.trend === 'up' ? '上昇基調' : reportData.forecast.trend === 'down' ? '低下基調' : reportData.forecast.trend === 'unknown' ? '比較対象なし' : '横ばい'}</div>
                                     </div>
                                 </div>
 
@@ -361,7 +361,7 @@ export function AutoReportSettings() {
                                                         <tr key={i}>
                                                             <td className="px-3 py-2 font-bold text-slate-700">{r.productName}</td>
                                                             <td className="px-3 py-2 text-right font-medium text-slate-500">{r.currentStock}</td>
-                                                            <td className="px-3 py-2 text-right font-black text-rose-500">{r.estimatedDaysLeft < 0 ? '欠品中' : `${r.estimatedDaysLeft}日`}</td>
+                                                            <td className="px-3 py-2 text-right font-black text-rose-500">{r.currentStock <= 0 ? '欠品中' : r.estimatedDaysLeft === null ? '販売実績なし' : `${r.estimatedDaysLeft}日`}</td>
                                                             <td className="px-3 py-2 text-right font-black text-slate-900">+{r.recommendedQty}</td>
                                                         </tr>
                                                     ))

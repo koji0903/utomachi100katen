@@ -27,7 +27,8 @@ export function mergePurchaseItemUpdate<T extends QuantityBearingPurchaseItem>(
 ): T {
     const next = { ...item, ...updates } as T;
 
-    if (isFullyReceived) {
+    if (isFullyReceived && updates.quantity !== undefined && updates.receivedQuantity === undefined
+        && (item.receivedQuantity == null || item.receivedQuantity === item.quantity)) {
         next.receivedQuantity = next.quantity;
     } else if (next.receivedQuantity > next.quantity) {
         next.receivedQuantity = next.quantity;

@@ -66,3 +66,22 @@ export function getInvoicePaymentError(
     }
     return null;
 }
+
+
+export function salesQuantities(items: Pick<Sale["items"][number], "productId" | "quantity">[]) {
+    const quantities: Record<string, number> = Object.create(null);
+    for (const item of items) quantities[item.productId] = (quantities[item.productId] ?? 0) + item.quantity;
+    return quantities;
+}
+
+export function resizeSaleLine(line: Sale["items"][number], quantity: number) {
+    if (quantity === line.quantity) return line;
+    const scale = (value: number) => Math.round(value * quantity / line.quantity);
+    const subtotal = line.quantity ? scale(saleLineAmount(line)) : line.priceAtSale * quantity;
+    const commission = line.quantity ? scale(line.commission ?? 0) : 0;
+    return {
+        ...line, quantity, subtotal, commission, netProfit: subtotal - commission,
+        ...(line.quantity && line.variableCostAmount != null ? { variableCostAmount: scale(line.variableCostAmount) } : {}),
+        ...(line.quantity && line.mqAmount != null ? { mqAmount: scale(line.mqAmount) } : {}),
+    };
+}

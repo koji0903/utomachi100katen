@@ -11,10 +11,15 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.4";
-export const RELEASE_DATE = "2026.12.02";
+export const CURRENT_VERSION = "v1.34.5";
+export const RELEASE_DATE = "2026.12.04";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    {
+        name: "週報・日報サマリーと伝票の整合性",
+        description: "週報の集計期間、日報の再分析、売上の複数明細、入荷数の保持、カレンダーの発注・入荷・支払別表示に対応。",
+        status: "completed"
+    },
     {
         name: "売上分析・月次損益の集計",
         description: "納品書から請求書への売上引継ぎ、0円明細、店舗ごとのグラフ表示、営業経費と資金移動の区別を修正。月次損益に伝票合計・記録済み手数料・売上原価を反映します。",

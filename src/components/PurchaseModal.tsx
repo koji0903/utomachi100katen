@@ -1,5 +1,6 @@
 "use client";
 
+import { japanDate } from "@/lib/businessDate";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { X, Save, ShoppingBag, Plus, Trash2 } from "lucide-react";
 import { useStore, Purchase, PurchaseItem } from "@/lib/store";
@@ -25,7 +26,7 @@ export function PurchaseModal({ isOpen, onClose, initialData }: PurchaseModalPro
         supplierId: "",
         items: [] as PurchaseItem[],
         totalAmount: 0,
-        orderDate: new Date().toISOString().split("T")[0],
+        orderDate: japanDate(),
         arrivalDate: "",
         receivedDate: "",
         paymentDate: "",
@@ -77,7 +78,7 @@ export function PurchaseModal({ isOpen, onClose, initialData }: PurchaseModalPro
                 supplierId: "",
                 items: [],
                 totalAmount: 0,
-                orderDate: new Date().toISOString().split("T")[0],
+                orderDate: japanDate(),
                 arrivalDate: "",
                 receivedDate: "",
                 paymentDate: "",
@@ -112,7 +113,7 @@ export function PurchaseModal({ isOpen, onClose, initialData }: PurchaseModalPro
     if (!isOpen) return null;
 
     const handleTypeChange = (type: 'A' | 'B') => {
-        const today = new Date().toISOString().split("T")[0];
+        const today = japanDate();
         if (type === 'B') {
             setFormData(prev => ({
                 ...prev,
@@ -276,14 +277,16 @@ export function PurchaseModal({ isOpen, onClose, initialData }: PurchaseModalPro
                                         value={formData.status}
                                         onChange={(e) => {
                                             const newStatus = e.target.value as Purchase['status'];
-                                            const today = new Date().toISOString().split('T')[0];
+                                            const today = japanDate();
                                             const update: Partial<typeof formData> = { status: newStatus };
                                             
                                             if (newStatus === 'received' || newStatus === 'paid') {
-                                                update.receivedDate = today;
-                                                update.arrivalDate = today;
+                                                update.receivedDate = formData.receivedDate || formData.arrivalDate || today;
+                                                update.arrivalDate = formData.arrivalDate || update.receivedDate;
                                                 // Auto sync received quantity
-                                                update.items = formData.items.map(i => ({ ...i, receivedQuantity: i.quantity }));
+                                                const preserveReceipt = (formData.status === "paid" || formData.status === "received"
+                                                    || (formData.status === "partially_received" && newStatus === "paid"));
+                                                if (!preserveReceipt) update.items = formData.items.map(i => ({ ...i, receivedQuantity: i.quantity }));
                                                 
                                                 if (newStatus === 'paid' && !formData.paymentDate) {
                                                     update.paymentDate = today;

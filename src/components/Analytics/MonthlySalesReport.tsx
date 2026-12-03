@@ -185,19 +185,18 @@ export function MonthlySalesReport() {
                                     <thead>
                                         <tr style={{ backgroundColor: '#f8fafc', borderBottom: '1.5px solid #e2e8f0' }}>
                                             <th style={{ textAlign: 'left', padding: '8px 12px' }}>店舗名</th>
-                                            <th style={{ textAlign: 'right', padding: '8px 12px' }}>手数料率</th>
+                                            <th style={{ textAlign: 'right', padding: '8px 12px' }}>手数料額</th>
                                             <th style={{ textAlign: 'right', padding: '8px 12px' }}>売上個数</th>
                                             <th style={{ textAlign: 'right', padding: '8px 12px' }}>売上金額</th>
                                         </tr>
                                     </thead>
                                     <tbody style={{ borderBottom: '1.5px solid #e2e8f0' }}>
                                         {monthlyReportData.totals.map((store) => {
-                                            const storeObj = retailStores.find(rs => rs.id === store.storeId);
                                             return (
                                                 <tr key={store.storeId} style={{ borderBottom: '1px solid #f1f5f9' }}>
                                                     <td style={{ padding: '8px 12px', fontWeight: '500' }}>{store.storeName}</td>
                                                     <td style={{ padding: '8px 12px', textAlign: 'right', color: '#64748b' }}>
-                                                        {storeObj?.commissionRate ? `${storeObj.commissionRate}%` : '0%'}
+                                                        ¥{store.storeCommission.toLocaleString()}
                                                     </td>
                                                     <td style={{ padding: '8px 12px', textAlign: 'right' }}>{store.storeTotalQuantity.toLocaleString()}個</td>
                                                     <td style={{ padding: '8px 12px', textAlign: 'right', fontWeight: 'bold' }}>¥{store.storeTotalAmount.toLocaleString()}</td>
@@ -302,7 +301,7 @@ export function MonthlySalesReport() {
                             <div className="flex flex-col sm:flex-row gap-3">
                                 <button
                                     onClick={handleDownloadPdf}
-                                    disabled={isExportingPdf || monthlyReportData.totals.length === 0}
+                                    disabled={isExportingPdf}
                                     className="flex-1 flex items-center justify-center gap-2 px-5 py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white font-bold rounded-2xl shadow-lg shadow-indigo-100 active:scale-95 transition-all text-sm h-[52px]"
                                 >
                                     {isExportingPdf ? (

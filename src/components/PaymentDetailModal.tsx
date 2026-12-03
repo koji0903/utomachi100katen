@@ -23,7 +23,7 @@ export function PaymentDetailModal({ isOpen, onClose, supplierName, month, shipm
         if (s.items && s.items.length > 0) {
             return s.items.map((item, idx) => ({
                 id: `${s.id}-${idx}`,
-                date: s.arrivalDate || s.orderDate,
+                date: s.receivedDate || s.arrivalDate || s.orderDate,
                 productId: item.productId,
                 quantity: item.quantity,
                 unitCost: item.unitCost,
@@ -32,7 +32,7 @@ export function PaymentDetailModal({ isOpen, onClose, supplierName, month, shipm
         } else if (s.productId && s.quantity !== undefined && s.unitCost !== undefined && s.totalCost !== undefined) {
             return [{
                 id: s.id,
-                date: s.arrivalDate || s.orderDate,
+                date: s.receivedDate || s.arrivalDate || s.orderDate,
                 productId: s.productId,
                 quantity: s.quantity,
                 unitCost: s.unitCost,

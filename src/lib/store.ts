@@ -3,13 +3,13 @@
 
 import { useMemo } from "react";
 import useSWR from "swr";
-import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, deleteField, serverTimestamp, getDoc, writeBatch, increment, runTransaction } from "firebase/firestore";
+import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp, getDoc, writeBatch, increment, runTransaction } from "firebase/firestore";
 import type { DocumentData, DocumentReference, SetOptions, UpdateData } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
 import { getMockData } from "@/lib/mockData";
-import { readInvoicePaymentRecords, runInventoryRecordTransaction } from "@/lib/inventoryRecordTransaction";
+import { writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "@/lib/inventoryRecordTransaction";
 import {
     diffInventoryEffects,
     getDeliveryNoteInventoryEffects,
@@ -1695,35 +1695,18 @@ export function useStore() {
     };
 
     // --- Payment Record Actions ---
-    const upsertPaymentRecord = async (supplierId: string, month: string, update: Partial<Omit<PaymentRecord, 'id' | 'createdAt'>>) => {
-        // Look for existing record
+    const setSupplierPaymentStatus = async (
+        supplierId: string, month: string, shipments: Purchase[], status: "paid" | "unpaid", date: string,
+    ) => {
+        if (checkDemoMode() || !shipments.length) return;
         const existing = paymentRecords.find(pr => pr.supplierId === supplierId && pr.month === month);
-        const cleanedUpdate = cleanObject(update);
-        if (existing) {
-            // Update (paidDate が明示的に undefined で渡された場合は deleteField() で削除)
-            const firestoreUpdate: Record<string, any> = { ...cleanedUpdate };
-            if ('paidDate' in update && update.paidDate === undefined) {
-                firestoreUpdate.paidDate = deleteField();
-            }
-            mutatePaymentRecords(prev => (prev || []).map(pr => pr.id === existing.id ? { ...pr, ...update } : pr), false);
-            const docRef = doc(db, "payment_records", existing.id);
-            await updateDoc(docRef, firestoreUpdate);
-        } else {
-            // Create
-            const newRef = doc(collection(db, "payment_records"));
-            const newRecord: PaymentRecord = {
-                id: newRef.id,
-                supplierId,
-                month,
-                totalAmount: 0,
-                status: 'unpaid',
-                createdAt: new Date().toISOString(),
-                ...update,
-            };
-            mutatePaymentRecords(prev => [...(prev || []), newRecord], false);
-            await setDoc(newRef, { supplierId, month, totalAmount: 0, status: 'unpaid', createdAt: serverTimestamp(), ...cleanedUpdate });
+        const ref = doc(db, "payment_records", existing?.id ?? `${month}_${supplierId}`);
+        try {
+            await writeSupplierPayment(ref, supplierId, month, shipments, status, date);
+        } finally {
+            mutatePurchases();
+            mutatePaymentRecords();
         }
-        mutatePaymentRecords();
     };
 
     // --- Company Settings Actions ---
@@ -2729,54 +2712,47 @@ export function useStore() {
         const item = trash.find(t => t.id === id);
         if (!item) return;
 
-        // Restore to original collection
+        if (checkDemoMode()) return;
         const originalRef = doc(db, item.collectionName, item.originalId);
+        if (item.collectionName === "sales" || item.collectionName === "inbound_shipments") {
+            const trashRef = doc(db, "trash", id);
+            const effects = await runTransaction(db, async transaction => {
+                const snapshot = await transaction.get(trashRef);
+                if (!snapshot.exists()) return [];
+                const stored = snapshot.data() as TrashItem;
+                if (stored.collectionName !== item.collectionName || stored.originalId !== item.originalId) {
+                    throw new Error("ゴミ箱の内容が変更されています。一覧を更新してください。");
+                }
+                const original = await transaction.get(originalRef);
+                if (original.exists()) throw new Error("同じIDの伝票が存在するため復元できません。元の伝票を確認してください。");
+                let effects: InventoryEffect[];
+                let date: string;
+                const source = stored.collectionName === "sales" ? "sale" : "purchase";
+                if (source === "sale") {
+                    const sale = readSaleRecord({ ...stored.data, isTrashed: false }, stored.originalId);
+                    effects = getSaleInventoryEffects(sale, products, retailStores);
+                    date = sale.period;
+                    transaction.set(originalRef, { ...sale, inventoryEffects: effects });
+                } else {
+                    const purchase = readPurchaseRecord({ ...stored.data, isTrashed: false }, stored.originalId);
+                    effects = getPurchaseInventoryEffects(purchase);
+                    date = purchase.receivedDate || purchase.arrivalDate || purchase.orderDate;
+                    transaction.set(originalRef, purchase);
+                }
+                appendInventoryEffectsToBatch(transaction, effects, {
+                    referenceId: stored.originalId, date, source, remarks: "ゴミ箱からの伝票復元",
+                });
+                transaction.delete(trashRef);
+                return effects;
+            });
+            refreshInventoryCaches(effects);
+            mutateSales();
+            mutatePurchases();
+            mutateTrash();
+            return;
+        }
         await setDoc(originalRef, item.data);
-
-        // Special handling: Sale/Purchase stock logic
-        if (item.collectionName === 'sales') {
-            const sale = item.data as Sale;
-            const targetStore = sale.storeId ? retailStores.find(s => s.id === sale.storeId) : null;
-            const isConsignment = targetStore?.type === 'A' || (targetStore?.type as string) === 'consignment';
-            for (const sItem of sale.items) {
-                const product = products.find(p => p.id === sItem.productId);
-                if (product) {
-                    if (product.isComposite && product.components) {
-                        for (const comp of product.components) {
-                            const compProduct = products.find(p => p.id === comp.productId);
-                            if (compProduct) {
-                                if (!isConsignment) {
-                                    await adjustProductStock(compProduct.id, -(comp.quantity * sItem.quantity));
-                                } else {
-                                    await updateStoreStock(sale.storeId, compProduct.id, -(comp.quantity * sItem.quantity), 'sale', item.originalId, sale.period.split('T')[0]);
-                                }
-                            }
-                        }
-                    } else {
-                        if (!isConsignment) {
-                            await adjustProductStock(product.id, -sItem.quantity);
-                        } else {
-                            await updateStoreStock(sale.storeId, product.id, -sItem.quantity, 'sale', item.originalId, sale.period.split('T')[0]);
-                        }
-                    }
-                }
-            }
-        } else if (item.collectionName === 'inbound_shipments') {
-            const purchase = item.data as Purchase;
-            const isReceived = (purchase.status === 'received' || purchase.status === 'paid' || purchase.status === 'partially_received');
-            if (isReceived) {
-                const purchaseItems = purchase.items || [];
-                for (const pItem of purchaseItems) {
-                    const receivedQty = pItem.receivedQuantity ?? (purchase.status === 'partially_received' ? 0 : pItem.quantity);
-                    if (receivedQty > 0) {
-                        const product = products.find(p => p.id === pItem.productId);
-                        if (product) {
-                            await adjustProductStock(product.id, receivedQty);
-                        }
-                    }
-                }
-            }
-        } else if (item.collectionName === 'transactions') {
+        if (item.collectionName === 'transactions') {
             const relatedTrashItems = trash.filter(t => t.collectionName === 'transaction_items' && (t.data as any)?.transactionId === item.originalId);
             for (const rItem of relatedTrashItems) {
                 const rOriginalRef = doc(db, rItem.collectionName, rItem.originalId);
@@ -3263,7 +3239,7 @@ export function useStore() {
         addSale,
         updateSale,
         deleteSale,
-        upsertPaymentRecord,
+        setSupplierPaymentStatus,
         dailyReports: (dailyReports ?? []).slice().sort((a, b) => b.date.localeCompare(a.date)),
         addDailyReport,
         updateDailyReport,

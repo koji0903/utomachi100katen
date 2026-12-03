@@ -140,6 +140,11 @@ describe("inventoryConsistency", () => {
         ]);
     });
 
+    it("入荷数が0の明細を単価訂正しても入庫しない", () => {
+        const item = { productId: "p", quantity: 10, receivedQuantity: 0, unitCost: 80 };
+        expect(mergePurchaseItemUpdate(item, { unitCost: 100 }, true).receivedQuantity).toBe(0);
+    });
+
     it("部分入荷で発注数を減らした場合は入荷数が発注数を超えないよう補正する", () => {
         expect(mergePurchaseItemUpdate(
             { productId: "p1", quantity: 10, receivedQuantity: 7, unitCost: 100, totalCost: 1000 },

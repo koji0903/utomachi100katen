@@ -52,7 +52,7 @@ export const POST = withAuth(async (req, ctx) => {
     }
 
     const reportsText = reports.map((r) => `
-[${r.date ?? ""}] ${r.type === "store" ? `店舗: ${r.storeName ?? ""}` : "活動記録"} (担当: ${r.worker ?? ""})
+[${r.date ?? ""}] ${r.type === "store" ? `店舗: ${r.storeName ?? ""}` : r.type === "office" ? "事務所作業" : "活動記録"} (担当: ${r.worker ?? ""})
 内容: ${r.content || r.storeTopics || r.officeNote || ""}
 補充: ${r.restocking?.map((i) => `${i.productName}(${i.qty})`).join(", ") || "なし"}
 AIアドバイス: ${r.aiAnalysis || "なし"}

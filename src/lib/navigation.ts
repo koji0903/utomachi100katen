@@ -40,6 +40,14 @@ export function matchesPurchaseDate(purchase: {
     arrivalDate?: string;
     receivedDate?: string;
     paymentDate?: string;
-}, date: string | null) {
-    return !date || [purchase.orderDate, purchase.arrivalDate, purchase.receivedDate, purchase.paymentDate].includes(date);
+    status?: string;
+}, date: string | null, event?: string | null) {
+    if (!date) return true;
+    if (event === "ordered") return purchase.orderDate === date;
+    if (event === "paid") return purchase.paymentDate === date && purchase.status === "paid";
+    if (event === "received") {
+        return ["partially_received", "received", "paid"].includes(purchase.status ?? "")
+            && (purchase.receivedDate || purchase.arrivalDate) === date;
+    }
+    return [purchase.orderDate, purchase.arrivalDate, purchase.receivedDate, purchase.paymentDate].includes(date);
 }
