@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { japanDate } from "@/lib/businessDate";
+import { useState, useEffect, useMemo } from "react";
 import { Sparkles, Brain, Loader2, RefreshCw, ChevronRight, AlertTriangle } from "lucide-react";
-import { useStore, DailyReport } from "@/lib/store";
+import { useStore } from "@/lib/store";
 import Link from "next/link";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 
@@ -13,111 +14,71 @@ export function ReportSummaryCard() {
     const [lastScanCount, setLastScanCount] = useState(0);
     const [error, setError] = useState<string | null>(null);
 
-    // Helper to parse dates robustly
-    const parseReportDate = (r: DailyReport) => {
-        const d = r.createdAt || r.date;
-        if (!d) return new Date(0);
-        if (d instanceof Date) return d;
-        if (typeof d === 'string') {
-            // Firestore date strings (YYYY-MM-DD or ISO)
-            const date = new Date(d);
-            return isNaN(date.getTime()) ? new Date(0) : date;
-        }
-        if (d.toDate) return d.toDate();
-        if (d.seconds) return new Date(d.seconds * 1000);
-        return new Date(0);
-    };
+    const [refresh, setRefresh] = useState("");
+    const today = japanDate();
+    const weekStart = japanDate(6);
+    const { recentReports, periodLabel } = useMemo(() => {
+        const eligible = dailyReports.filter(r => !r.isTrashed && r.date && r.date <= today)
+            .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id));
+        const week = eligible.filter(r => r.date >= weekStart);
+        if (!week.length) return { recentReports: eligible.slice(0, 5), periodLabel: "最新の日報（最大5件）" };
+        return { recentReports: week.slice(0, 200), periodLabel: week.length > 200 ? "直近7日間の最新200件" : "直近7日間" };
+    }, [dailyReports, today, weekStart]);
 
-    const getRecentReportsData = () => {
-        const now = new Date();
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(now.getDate() - 7);
-        
-        // 1. Try to get reports from the last 7 days
-        let filtered = dailyReports
-            .filter(r => !r.isTrashed)
-            .filter(r => parseReportDate(r) >= sevenDaysAgo);
-        
-        let label = "直近7日間";
-
-        // 2. If no reports in 7 days, fallback to the latest 5 reports ever
-        if (filtered.length === 0) {
-            filtered = [...dailyReports]
-                .filter(r => !r.isTrashed)
-                .sort((a, b) => parseReportDate(b).getTime() - parseReportDate(a).getTime())
-                .slice(0, 5);
-            label = filtered.length > 0 ? "すべての期間の最新" : "直近7日間";
-        }
-
-        return {
-            reports: filtered.sort((a, b) => parseReportDate(b).getTime() - parseReportDate(a).getTime()),
-            label
-        };
-    };
-
-    const analyzeReports = async (reports: DailyReport[]) => {
-        if (reports.length === 0) return;
-        if (checkIsDemoMode()) return;
-
-        setIsAnalyzing(true);
-        setError(null);
-        try {
-            const res = await apiFetch("/api/reports/summary", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ reports }),
-            });
-            const data = await res.json();
-            if (data.summary) {
-                setSummary(data.summary);
-                setLastScanCount(reports.length);
-                localStorage.setItem("report_ai_summary", data.summary);
-                localStorage.setItem("report_ai_summary_date", new Date().toISOString());
-                localStorage.setItem("report_ai_summary_count", reports.length.toString());
-            } else if (data.error === "quota_exceeded") {
-                setError("AIの利用制限に達しました。しばらく時間をおいてから再度お試しください。");
-            } else {
-                setError(`分析に失敗しました。${data.error ? `(${data.error})` : "もう一度お試しください。"}`);
-            }
-        } catch (error) {
-            if (!(error instanceof DemoModeError)) {
-                console.error("Failed to analyze reports:", error);
-                setError("通信エラーが発生しました。接続状況を確認してください。");
-            }
-        } finally {
-            setIsAnalyzing(false);
-        }
-    };
+    const payload = JSON.stringify({ reports: recentReports.map(r => ({
+        id: r.id, date: r.date, type: r.type, storeName: r.storeName, worker: r.worker,
+        content: r.content, storeTopics: r.storeTopics, officeNote: r.officeNote,
+        aiAnalysis: r.aiAnalysis, restocking: r.restocking,
+    })) });
 
     useEffect(() => {
-        if (!isLoaded) return;
-        
-        const { reports } = getRecentReportsData();
-        if (reports.length === 0) return;
-
-        // Try load from cache
-        const cachedSummary = localStorage.getItem("report_ai_summary");
-        const cachedDate = localStorage.getItem("report_ai_summary_date");
-        const cachedCount = localStorage.getItem("report_ai_summary_count");
-
-        const isCacheValid = cachedDate && 
-                             (new Date().getTime() - new Date(cachedDate).getTime() < 1000 * 60 * 60 * 12) && // 12 hours
-                             cachedCount === reports.length.toString();
-
-        if (isCacheValid && cachedSummary) {
-            setSummary(cachedSummary);
-            setLastScanCount(reports.length);
-        } else {
-            analyzeReports(reports);
-        }
-    }, [isLoaded, dailyReports.length]);
-
-    const { reports: recentReports, label: periodLabel } = getRecentReportsData();
+        setSummary("");
+        setError(null);
+        setLastScanCount(0);
+        setIsAnalyzing(false);
+        if (!isLoaded || !recentReports.length || checkIsDemoMode()) return;
+        const controller = new AbortController();
+        const { signal } = controller;
+        const load = async () => {
+            setIsAnalyzing(true);
+            try {
+                const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+                const signature = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+                if (signal.aborted) return;
+                const cached = localStorage.getItem("report_ai_summary");
+                const age = Date.now() - Date.parse(localStorage.getItem("report_ai_summary_date") ?? "");
+                if (refresh !== payload && cached && localStorage.getItem("report_ai_signature") === signature && age >= 0 && age < 43_200_000) {
+                    setSummary(cached);
+                } else {
+                    const response = await apiFetch("/api/reports/summary", {
+                        method: "POST", headers: { "Content-Type": "application/json" }, body: payload, signal,
+                    });
+                    const data = await response.json();
+                    if (signal.aborted) return;
+                    if (!response.ok || !data.summary) throw new Error(data.error === "quota_exceeded"
+                        ? "AIの利用制限に達しました。時間をおいて再分析してください。" : "日報を分析できませんでした。");
+                    setSummary(data.summary);
+                    localStorage.setItem("report_ai_summary", data.summary);
+                    localStorage.setItem("report_ai_summary_date", new Date().toISOString());
+                    localStorage.setItem("report_ai_signature", signature);
+                }
+                setLastScanCount(recentReports.length);
+            } catch (error) {
+                if (!signal.aborted && !(error instanceof DemoModeError)) {
+                    setError(error instanceof Error ? error.message : "分析できませんでした。");
+                }
+            } finally {
+                if (!signal.aborted) setIsAnalyzing(false);
+            }
+        };
+        void load();
+        return () => controller.abort();
+    }, [isLoaded, payload, recentReports.length, refresh]);
 
     if (!isLoaded) return null;
     
     // Even if no reports, we show the card with a "Let's write a report" message
-    const hasData = recentReports.length > 0 || summary;
+    const hasData = recentReports.length > 0;
 
     const formattedSummary = summary ? summary.split("\n").map((line, i) => {
         if (line.includes("🟢")) return <div key={i} className="text-emerald-700 font-black mt-4 mb-2 flex items-center gap-2 text-xs uppercase tracking-wider">{line}</div>;
@@ -150,7 +111,7 @@ export function ReportSummaryCard() {
                     </div>
                     
                     <button 
-                        onClick={() => analyzeReports(recentReports)}
+                        onClick={() => { localStorage.removeItem("report_ai_signature"); setRefresh(current => current === payload ? "" : payload); }}
                         disabled={isAnalyzing || recentReports.length === 0}
                         className="flex items-center gap-2 px-6 py-3 bg-indigo-50 text-indigo-600 rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-indigo-100 transition-all disabled:opacity-50 active:scale-95"
                     >

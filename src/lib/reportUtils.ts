@@ -1,6 +1,7 @@
+import { japanDate } from "./businessDate";
 // src/lib/reportUtils.ts
 import { isOperatingExpense, saleLineAmount } from "@/lib/accountingConsistency";
-import { Sale, Product, RetailStore, DailyReport, SpotRecipient } from "./store";
+import { Sale, Product, RetailStore, SpotRecipient } from "./store";
 import { Expense } from "./types/expense";
 
 export interface ReportData {
@@ -11,7 +12,7 @@ export interface ReportData {
     weeklySales: {
         currentAmount: number;
         previousAmount: number;
-        growthRate: number;
+        growthRate: number | null;
     };
     storeRanking: {
         name: string;
@@ -23,49 +24,35 @@ export interface ReportData {
     }[];
     forecast: {
         nextWeekPredictedAmount: number;
-        trend: 'up' | 'down' | 'stable';
+        trend: 'up' | 'down' | 'stable' | 'unknown';
     };
     restockingRecommendations: {
         productId: string;
         productName: string;
         currentStock: number;
-        estimatedDaysLeft: number;
+        estimatedDaysLeft: number | null;
         recommendedQty: number;
     }[];
-}
-
-function getLocalDateString(d: Date = new Date()): string {
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
 }
 
 export function generateReportData(
     sales: Sale[],
     products: Product[],
     retailStores: RetailStore[],
-    dailyReports: DailyReport[],
-    spotRecipients: SpotRecipient[]
+    spotRecipients: SpotRecipient[],
+    now = new Date(),
 ): ReportData {
-    const now = new Date();
-    const todayStr = getLocalDateString(now);
-
-    // 1. Weekly Sales Calculation
-    const sevenDaysAgo = new Date(now);
-    sevenDaysAgo.setDate(now.getDate() - 7);
-    const sevenDaysAgoStr = getLocalDateString(sevenDaysAgo);
-
-    const fourteenDaysAgo = new Date(now);
-    fourteenDaysAgo.setDate(now.getDate() - 14);
-    const fourteenDaysAgoStr = getLocalDateString(fourteenDaysAgo);
-
-    const currentWeekSales = sales.filter(s => !s.isTrashed && s.type === 'daily' && s.period >= sevenDaysAgoStr && s.period <= todayStr);
-    const previousWeekSales = sales.filter(s => !s.isTrashed && s.type === 'daily' && s.period >= fourteenDaysAgoStr && s.period < sevenDaysAgoStr);
+    const todayStr = japanDate(0, now);
+    const weekStart = japanDate(6, now);
+    const previousStart = japanDate(13, now);
+    const dailySales = sales.filter(s => !s.isTrashed && /^\d{4}-\d{2}-\d{2}$/.test(s.period)
+        && s.type !== 'monthly' && s.period <= todayStr);
+    const currentWeekSales = dailySales.filter(s => s.period >= weekStart);
+    const previousWeekSales = dailySales.filter(s => s.period >= previousStart && s.period < weekStart);
 
     const currentAmount = currentWeekSales.reduce((sum, s) => sum + s.totalAmount, 0);
     const previousAmount = previousWeekSales.reduce((sum, s) => sum + s.totalAmount, 0);
-    const growthRate = previousAmount === 0 ? 0 : ((currentAmount - previousAmount) / previousAmount) * 100;
+    const growthRate = previousAmount === 0 ? null : ((currentAmount - previousAmount) / previousAmount) * 100;
 
     // 2. Store Ranking
     const storeTotals: Record<string, number> = {};
@@ -100,24 +87,22 @@ export function generateReportData(
         .slice(0, 5);
 
     // 4. Forecast Logic (Simple 4-week MA)
-    const twentyEightDaysAgo = new Date();
-    twentyEightDaysAgo.setDate(now.getDate() - 28);
-    const twentyEightDaysAgoStr = getLocalDateString(twentyEightDaysAgo);
-
-    const lastFourWeeksSales = sales.filter(s => !s.isTrashed && s.type === 'daily' && s.period >= twentyEightDaysAgoStr && s.period < todayStr);
+    const forecastStart = japanDate(27, now);
+    const lastFourWeeksSales = dailySales.filter(s => s.period >= forecastStart);
     const avgWeeklyAmount = lastFourWeeksSales.reduce((sum, s) => sum + s.totalAmount, 0) / 4;
 
     // Trend detection
-    let trend: 'up' | 'down' | 'stable' = 'stable';
-    if (growthRate > 5) trend = 'up';
+    let trend: 'up' | 'down' | 'stable' | 'unknown' = 'stable';
+    if (growthRate === null) trend = 'unknown';
+    else if (growthRate > 5) trend = 'up';
     else if (growthRate < -5) trend = 'down';
 
-    const nextWeekPredictedAmount = Math.round(avgWeeklyAmount * (1 + growthRate / 100));
+    const nextWeekPredictedAmount = Math.round(avgWeeklyAmount * (1 + (growthRate ?? 0) / 100));
 
     // 5. Restocking Recommendations
     // Calculate daily velocity (last 14 days)
     const velocityMap: Record<string, number> = {};
-    const last14DaysSales = sales.filter(s => !s.isTrashed && s.type === 'daily' && s.period >= fourteenDaysAgoStr && s.period < todayStr);
+    const last14DaysSales = dailySales.filter(s => s.period >= previousStart);
 
     last14DaysSales.forEach(s => {
         s.items.forEach(item => {
@@ -130,11 +115,11 @@ export function generateReportData(
         .map(p => {
             const velocity = velocityMap[p.id] || 0;
             const currentStock = p.stock || 0;
-            const estimatedDaysLeft = velocity === 0 ? 999 : Math.round(currentStock / velocity);
+            const estimatedDaysLeft = currentStock <= 0 ? 0 : velocity <= 0 ? null : Math.floor(currentStock / velocity);
 
             // Recommend if stock is below threshold or runs out in < 10 days
-            const threshold = p.alertThreshold || 10;
-            const needsRestock = currentStock <= threshold || estimatedDaysLeft < 10;
+            const threshold = p.alertThreshold ?? 10;
+            const needsRestock = currentStock <= threshold || (estimatedDaysLeft !== null && estimatedDaysLeft < 10);
 
             if (needsRestock) {
                 return {
@@ -148,12 +133,12 @@ export function generateReportData(
             return null;
         })
         .filter((r): r is NonNullable<typeof r> => r !== null)
-        .sort((a, b) => a.estimatedDaysLeft - b.estimatedDaysLeft)
+        .sort((a, b) => (a.estimatedDaysLeft ?? Infinity) - (b.estimatedDaysLeft ?? Infinity))
         .slice(0, 10);
 
     return {
         period: {
-            start: sevenDaysAgoStr,
+            start: weekStart,
             end: todayStr
         },
         weeklySales: {
@@ -182,6 +167,7 @@ export interface MonthlySalesReportData {
             quantity: number;
             amount: number;
         }[];
+        storeCommission: number;
         storeTotalAmount: number;
         storeTotalQuantity: number;
     }[];
@@ -209,6 +195,7 @@ export function generateMonthlySalesReport(
     const storeMap: Record<string, { 
         storeName: string; 
         items: Record<string, { productName: string; quantity: number; amount: number }>;
+        storeCommission: number;
         storeTotalAmount: number;
         storeTotalQuantity: number;
     }> = {};
@@ -222,10 +209,11 @@ export function generateMonthlySalesReport(
         const storeName = store?.name || spot?.name || "未知の店舗";
 
         if (!storeMap[storeId]) {
-            storeMap[storeId] = { storeName, items: {}, storeTotalAmount: 0, storeTotalQuantity: 0 };
+            storeMap[storeId] = { storeName, items: {}, storeCommission: 0, storeTotalAmount: 0, storeTotalQuantity: 0 };
         }
 
         storeMap[storeId].storeTotalAmount += sale.totalAmount;
+        storeMap[storeId].storeCommission += sale.totalCommission;
         totalCommissions += sale.totalCommission;
         sale.items.forEach(item => {
             const product = products.find(p => p.id === item.productId);
@@ -252,6 +240,7 @@ export function generateMonthlySalesReport(
             quantity: itemData.quantity,
             amount: itemData.amount
         })).sort((a, b) => b.amount - a.amount),
+        storeCommission: data.storeCommission,
         storeTotalAmount: data.storeTotalAmount,
         storeTotalQuantity: data.storeTotalQuantity
     })).sort((a, b) => b.storeTotalAmount - a.storeTotalAmount);

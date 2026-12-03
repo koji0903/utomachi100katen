@@ -29,14 +29,14 @@ function generateHtmlEmail(data: ReportData) {
             <div style="background: #f8fafc; padding: 15px; border-radius: 10px;">
                 <div style="font-size: 10px; font-weight: bold; color: #94a3b8; text-transform: uppercase;">今週の総売上</div>
                 <div style="font-size: 20px; font-weight: 900; color: #0f172a;">¥${weeklySales.currentAmount.toLocaleString()}</div>
-                <div style="font-size: 12px; font-weight: bold; color: ${weeklySales.growthRate >= 0 ? '#10b981' : '#f43f5e'};">
-                    ${weeklySales.growthRate >= 0 ? '▲' : '▼'} ${Math.abs(weeklySales.growthRate).toFixed(1)}% <span style="color: #94a3b8; font-weight: normal;">前週比</span>
+                <div style="font-size: 12px; font-weight: bold; color: ${(weeklySales.growthRate ?? 0) >= 0 ? '#10b981' : '#f43f5e'};">
+                    ${weeklySales.growthRate === null ? '算出不可' : `${weeklySales.growthRate.toFixed(1)}%`} <span style="color: #94a3b8; font-weight: normal;">前週比</span>
                 </div>
             </div>
             <div style="background: #f8fafc; padding: 15px; border-radius: 10px;">
                 <div style="font-size: 10px; font-weight: bold; color: #94a3b8; text-transform: uppercase;">来週の予測</div>
                 <div style="font-size: 20px; font-weight: 900; color: #0f172a;">¥${forecast.nextWeekPredictedAmount.toLocaleString()}</div>
-                <div style="font-size: 12px; color: #64748b;">トレンド: ${forecast.trend === 'up' ? '上昇基調' : forecast.trend === 'down' ? '低下基調' : '横ばい'}</div>
+                <div style="font-size: 12px; color: #64748b;">トレンド: ${forecast.trend === 'up' ? '上昇基調' : forecast.trend === 'down' ? '低下基調' : forecast.trend === 'unknown' ? '比較対象なし' : '横ばい'}</div>
             </div>
         </div>
 
@@ -79,7 +79,7 @@ function generateHtmlEmail(data: ReportData) {
                     <tr style="border-bottom: 1px solid #f1f5f9;">
                         <td style="padding: 8px 6px;">${escapeHtml(r.productName)}</td>
                         <td style="padding: 8px 6px; text-align: right; color: #64748b;">${r.currentStock}</td>
-                        <td style="padding: 8px 6px; text-align: right; color: #f43f5e; font-weight: bold;">${r.estimatedDaysLeft < 0 ? '欠品中' : r.estimatedDaysLeft + '日'}</td>
+                        <td style="padding: 8px 6px; text-align: right; color: #f43f5e; font-weight: bold;">${r.currentStock <= 0 ? '欠品中' : r.estimatedDaysLeft === null ? '販売実績なし' : r.estimatedDaysLeft + '日'}</td>
                     </tr>
                 `).join('')}
             </table>
@@ -101,7 +101,7 @@ const reportDataSchema = z.object({
     weeklySales: z.object({
         currentAmount: z.number().min(0),
         previousAmount: z.number().min(0),
-        growthRate: z.number(),
+        growthRate: z.number().nullable(),
     }),
     storeRanking: z.array(z.object({
         name: z.string().max(200),
@@ -113,13 +113,13 @@ const reportDataSchema = z.object({
     })).max(100),
     forecast: z.object({
         nextWeekPredictedAmount: z.number().min(0),
-        trend: z.enum(['up', 'down', 'stable']),
+        trend: z.enum(['up', 'down', 'stable', 'unknown']),
     }),
     restockingRecommendations: z.array(z.object({
         productId: z.string(),
         productName: z.string().max(200),
-        currentStock: z.number().int().min(0),
-        estimatedDaysLeft: z.number().int(),
+        currentStock: z.number().int(),
+        estimatedDaysLeft: z.number().int().nullable(),
         recommendedQty: z.number().int().min(0),
     })).max(100),
 });

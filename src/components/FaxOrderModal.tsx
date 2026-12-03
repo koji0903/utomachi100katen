@@ -1,5 +1,6 @@
 "use client";
 
+import { japanDate } from "@/lib/businessDate";
 import { useState, useMemo, useRef } from "react";
 import Link from "next/link";
 import {
@@ -63,7 +64,7 @@ export function FaxOrderModal({ isOpen, onClose, initialPurchase }: FaxOrderModa
     const [isSaving, setIsSaving] = useState(false);
 
     const [orderDate, setOrderDate] = useState<string>(
-        () => initialPurchase?.orderDate || new Date().toISOString().split("T")[0]
+        () => initialPurchase?.orderDate || japanDate()
     );
     const [supplierId, setSupplierId] = useState<string>(
         () => initialPurchase?.supplierId || ""
@@ -267,7 +268,7 @@ export function FaxOrderModal({ isOpen, onClose, initialPurchase }: FaxOrderModa
 
         const targetReceived = options?.nextReceived !== undefined ? options.nextReceived : isReceived;
         const existing = savedPurchaseId ? purchases.find((p) => p.id === savedPurchaseId) : undefined;
-        const today = new Date().toISOString().split("T")[0];
+        const today = japanDate();
 
         const purchaseItems = validPreviewItems.map((item) => {
             const unitCost = item.product?.costPrice || 0;
@@ -377,7 +378,7 @@ export function FaxOrderModal({ isOpen, onClose, initialPurchase }: FaxOrderModa
             const supplierPart = selectedSupplier?.name
                 ? `_${selectedSupplier.name.replace(/[\\/:*?"<>|\s]/g, "")}`
                 : "";
-            const datePart = orderDate || new Date().toISOString().split("T")[0];
+            const datePart = orderDate || japanDate();
             await downloadPdfFromElement(
                 previewRef.current,
                 `FAX注文票${supplierPart}_${datePart}.pdf`

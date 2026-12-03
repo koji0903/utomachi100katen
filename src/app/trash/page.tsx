@@ -1,5 +1,6 @@
 "use client";
 
+import { showNotification } from "@/lib/notifications";
 import { useStore } from "@/lib/store";
 import { Trash2, RotateCcw, Trash, AlertCircle } from "lucide-react";
 
@@ -96,9 +97,13 @@ export default function TrashPage() {
 
                             <div className="flex items-center gap-3 pt-6 md:pt-0 border-t md:border-t-0 border-slate-50">
                                 <button
-                                    onClick={() => {
+                                    onClick={async () => {
                                         if (confirm("このアイテムを復元しますか？")) {
-                                            restoreFromTrash(item.id);
+                                            try {
+                                                await restoreFromTrash(item.id);
+                                            } catch (error) {
+                                                showNotification(error instanceof Error ? error.message : "復元できませんでした。", "error");
+                                            }
                                         }
                                     }}
                                     className="flex-1 md:flex-none flex items-center justify-center gap-2 px-8 py-3.5 bg-white text-slate-700 font-bold rounded-2xl border border-slate-200 hover:bg-slate-50 hover:border-slate-300 transition-all active:scale-95 shadow-sm"

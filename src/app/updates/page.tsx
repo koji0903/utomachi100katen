@@ -110,11 +110,27 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.4 */}
+                    {/* v1.34.5 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">週報・月次帳票と売上・仕入伝票の集計を修正</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>週報に発行済み帳票の売上を含め、日本時間の直近7日間を前の7日間と比較。日報サマリーは業務日付と内容の変更を反映。</li>
+                                <li>売上の同一商品に複数の明細がある場合も個数を合算し、異なる単価の明細を分けて編集。月次帳票に店舗別の実績手数料を表示。</li>
+                                <li>仕入の支払時に入荷数・入荷日を保持し、カレンダーから発注・入荷・支払ごとの伝票を表示。</li>
+                                <li>支払管理の未払い残高を伝票別に集計し、月次の支払記録と対象伝票を一括更新。</li>
+                                <li>旧ゴミ箱からの売上・仕入復元で伝票・在庫履歴・ゴミ箱の更新を一括保存し、二重反映を防止。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.4 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.4 - 2026.12.02</div>
                             <h3 className="font-bold text-slate-800 mb-2">売上分析と月次損益レポートの集計を修正</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>納品書の売上を請求書の発行まで保持。同額の売上照合では取引IDを優先し、帳票に登録した販売チャネル・送料・手数料・梱包費を受注管理に反映。</li>

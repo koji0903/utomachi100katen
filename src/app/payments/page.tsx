@@ -1,5 +1,6 @@
 "use client";
 
+import { japanDate } from "@/lib/businessDate";
 import { useState } from "react";
 import { useStore } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
@@ -13,7 +14,7 @@ import {
 type CategoryFilter = "all" | "Manufacturer" | "Producer";
 
 export default function PaymentsPage() {
-    const { isLoaded, suppliers, purchases, products, paymentRecords, upsertPaymentRecord, updatePurchase } = useStore();
+    const { isLoaded, suppliers, purchases, products, paymentRecords, setSupplierPaymentStatus } = useStore();
 
     // Default to current month
     const now = new Date();
@@ -38,7 +39,7 @@ export default function PaymentsPage() {
     const monthShipments = purchases.filter(p => {
         if (p.isTrashed) return false;
         if (!(p.status === "received" || p.status === "paid")) return false;
-        const dateStr = p.arrivalDate || p.receivedDate || p.orderDate;
+        const dateStr = p.receivedDate || p.arrivalDate || p.orderDate;
         return dateStr?.startsWith(selectedMonth);
     });
 
@@ -49,6 +50,9 @@ export default function PaymentsPage() {
         category?: "Manufacturer" | "Producer";
         total: number;
         shipmentCount: number;
+        paidCount: number;
+        unpaid: number;
+        legacyPaid: boolean;
         paymentTerms?: { closingDay?: number; paymentDay?: number };
         bankInfo?: { bankName?: string; branchName?: string; accountType?: string; accountNumber?: string; accountHolder?: string };
         status: "unpaid" | "paid";
@@ -58,25 +62,32 @@ export default function PaymentsPage() {
     const rowMap = new Map<string, SupplierRow>();
     for (const ship of monthShipments) {
         const sup = suppliers.find(s => s.id === ship.supplierId);
-        if (!sup) continue;
-        if (categoryFilter !== "all" && sup.category !== categoryFilter) continue;
+
+        if (categoryFilter !== "all" && sup?.category !== categoryFilter) continue;
         if (!rowMap.has(ship.supplierId)) {
             const record = paymentRecords.find(pr => pr.supplierId === ship.supplierId && pr.month === selectedMonth);
             rowMap.set(ship.supplierId, {
                 supplierId: ship.supplierId,
-                name: sup.name,
-                category: sup.category,
-                paymentTerms: sup.paymentTerms,
-                bankInfo: sup.bankInfo,
+                name: sup?.name || `未登録の仕入先（${ship.supplierId}）`,
+                category: sup?.category,
+                paymentTerms: sup?.paymentTerms,
+                bankInfo: sup?.bankInfo,
                 total: 0,
                 shipmentCount: 0,
-                status: record?.status || "unpaid",
-                paidDate: record?.paidDate,
+                status: "unpaid", paidCount: 0, unpaid: 0,
+                legacyPaid: record?.status === "paid",
             });
         }
         const row = rowMap.get(ship.supplierId)!;
         row.total += ship.totalAmount || 0;
         row.shipmentCount += 1;
+        if (ship.status === "paid") {
+            row.paidCount += 1;
+            if (ship.paymentDate && (!row.paidDate || ship.paymentDate > row.paidDate)) row.paidDate = ship.paymentDate;
+        } else {
+            row.unpaid += ship.totalAmount ?? 0;
+        }
+        row.status = row.paidCount === row.shipmentCount ? "paid" : "unpaid";
     }
     const rows = Array.from(rowMap.values()).sort((a, b) => b.total - a.total);
 
@@ -84,40 +95,22 @@ export default function PaymentsPage() {
     const manufacturerTotal = rows.filter(r => r.category === "Manufacturer").reduce((s, r) => s + r.total, 0);
     const producerTotal = rows.filter(r => r.category === "Producer").reduce((s, r) => s + r.total, 0);
     const grandTotal = rows.reduce((s, r) => s + r.total, 0);
-    const unpaidTotal = rows.filter(r => r.status === "unpaid").reduce((s, r) => s + r.total, 0);
+    const unpaidTotal = rows.reduce((s, r) => s + r.unpaid, 0);
+
+    const statusLabel = (row: SupplierRow) => row.status === "paid" ? "支払済"
+        : row.legacyPaid ? "要確認（月次記録は支払済）" : row.paidCount ? "一部支払済" : "未払い";
 
     const handleToggleStatus = async (row: SupplierRow) => {
         if (updatingSupplierId === row.supplierId) return;
         setUpdatingSupplierId(row.supplierId);
         try {
             const newStatus = row.status === "unpaid" ? "paid" : "unpaid";
-            const today = new Date().toISOString().split("T")[0];
-            const update: { status: "paid" | "unpaid"; paidDate?: string } = { status: newStatus };
-            if (newStatus === "paid") {
-                update.paidDate = today;
-            } else {
-                update.paidDate = "";
-            }
-            await upsertPaymentRecord(row.supplierId, selectedMonth, update);
-
-            // Synchronize matching purchase records in selectedMonth for this supplier
-            const targetShipments = monthShipments.filter(p => p.supplierId === row.supplierId);
-            if (newStatus === "paid") {
-                await Promise.all(
-                    targetShipments
-                        .filter(p => p.status === "received")
-                        .map(p => updatePurchase(p.id, { status: "paid", paymentDate: today }))
-                );
-            } else {
-                await Promise.all(
-                    targetShipments
-                        .filter(p => p.status === "paid")
-                        .map(p => updatePurchase(p.id, { status: "received", paymentDate: "" }))
-                );
-            }
+            const today = japanDate();
+            const targets = monthShipments.filter(p => p.supplierId === row.supplierId);
+            await setSupplierPaymentStatus(row.supplierId, selectedMonth, targets, newStatus, today);
         } catch (error) {
             console.error("Failed to toggle payment status:", error);
-            showNotification("支払ステータスの更新に失敗しました。", "error");
+            showNotification(error instanceof Error ? error.message : "支払ステータスの更新に失敗しました。", "error");
         } finally {
             setUpdatingSupplierId(null);
         }
@@ -140,7 +133,7 @@ export default function PaymentsPage() {
             r.bankInfo?.accountNumber || "",
             r.bankInfo?.accountHolder || "",
             r.total.toString(),
-            r.status === "paid" ? "支払済" : "未払い",
+            statusLabel(r),
             r.paidDate || "",
         ]);
         const csv = [header, ...csvRows].map(row => row.map(sanitizeCsvCell).join(",")).join("\n");
@@ -282,7 +275,7 @@ export default function PaymentsPage() {
                                             </div>
                                         ) : (
                                             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700 border border-amber-200">
-                                                <Clock className="w-3 h-3" /> 未払い
+                                                <Clock className="w-3 h-3" /> {statusLabel(row)}
                                             </span>
                                         )}
                                     </td>
@@ -369,7 +362,7 @@ export default function PaymentsPage() {
                                 </span>
                             ) : (
                                 <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-700 border border-amber-200">
-                                    <Clock className="w-3 h-3" /> 未払い
+                                    <Clock className="w-3 h-3" /> {statusLabel(row)}
                                 </span>
                             )}
                         </div>

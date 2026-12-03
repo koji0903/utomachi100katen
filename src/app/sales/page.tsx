@@ -1,5 +1,6 @@
 "use client";
 
+import { japanDate } from "@/lib/businessDate";
 import { useState, useMemo, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -21,7 +22,8 @@ import { SalesAnalysisTab } from "@/components/SalesAnalysisTab";
 import { NumberInput } from "@/components/NumberInput";
 import { showNotification } from "@/lib/notifications";
 import { syncWithSquare } from "@/lib/square-sync-client";
-import { getSalesTab } from "@/lib/navigation";
+import { resizeSaleLine, saleLineAmount, salesQuantities } from "@/lib/accountingConsistency";
+import { recordHref, getSalesTab } from "@/lib/navigation";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
 
 const BRAND = "#b27f79";
@@ -44,8 +46,9 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
 
     const [selectedStoreId, setSelectedStoreId] = useState<string>(""); // Format: "type:id" (e.g. "store:xxx" or "spot:yyy")
     const [inputMode, setInputMode] = useState<'daily' | 'monthly'>('daily');
-    const [targetDate, setTargetDate] = useState<string>(new Date().toISOString().split('T')[0]);
-    const [targetMonth, setTargetMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+    const [targetDate, setTargetDate] = useState<string>(japanDate());
+    const [targetMonth, setTargetMonth] = useState<string>(japanDate().slice(0, 7));
+    const [lineQuantities, setLineQuantities] = useState<Record<number, number>>({});
     const [salesData, setSalesData] = useState<Record<string, number>>({});
     const [isSaving, setIsSaving] = useState(false);
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
@@ -110,11 +113,8 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
             } else {
                 setTargetDate(editingSale.period);
             }
-            const data: Record<string, number> = {};
-            editingSale.items.forEach(item => {
-                data[item.productId] = item.quantity;
-            });
-            setSalesData(data);
+            setLineQuantities({});
+            setSalesData(salesQuantities(editingSale.items));
 
             // Populate MQ metadata if available
             setSalesChannel(editingSale.salesChannel || "店頭販売");
@@ -141,7 +141,15 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
     ), [spotRecipients, editingSale]);
     const selectableProducts = useMemo(() => {
         const historicalProductIds = new Set(editingSale?.items.map(item => item.productId) || []);
-        return products.filter(product => !product.isTrashed || historicalProductIds.has(product.id));
+        const rows = products.filter(product => !product.isTrashed || historicalProductIds.has(product.id));
+        const ids = new Set(rows.map(p => p.id));
+        for (const item of editingSale?.items ?? []) {
+            if (ids.has(item.productId)) continue;
+            ids.add(item.productId);
+            rows.push({ id: item.productId, name: item.productName || item.productId, sellingPrice: item.priceAtSale,
+                stock: 0, costPrice: 0, supplierId: "", brandId: "" });
+        }
+        return rows;
     }, [products, editingSale]);
 
     const selectedStore = useMemo(() =>
@@ -312,58 +320,68 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
         setSalesData(prev => ({ ...prev, [productId]: Math.max(0, qty) }));
     };
 
-    const calculateRowDetails = (product: Product, quantity: number) => {
-        const isSameRecipientAsEditing = !!editingSale &&
-            editingSale.storeId === selectedStoreIdRaw &&
-            (editingSale.recipientType || 'store') === (isSpotSelection ? 'spot' : 'store');
-        const historicalItem = isSameRecipientAsEditing
-            ? editingSale?.items.find(item => item.productId === product.id)
-            : undefined;
-
-        const storePriceObj = product.storePrices?.find(sp => sp.storeId === selectedStoreIdRaw);
-        const wholesalePriceObj = product.storeWholesalePrices?.find(sp => sp.storeId === selectedStoreIdRaw);
-        const currentMasterPrice = !isSpotSelection && selectedStore?.type === 'B' && wholesalePriceObj && wholesalePriceObj.price > 0
-            ? wholesalePriceObj.price
-            : ((storePriceObj && storePriceObj.price > 0 && !isSpotSelection) ? storePriceObj.price : product.sellingPrice);
-        const price = historicalItem && typeof historicalItem.priceAtSale === 'number'
-            ? historicalItem.priceAtSale
-            : currentMasterPrice;
-        const subtotal = price * quantity;
-        
-        let commissionRate = 0;
-        if (!isSpotSelection) {
-            // Safety: only type 'A' (Consignment) has commission. B and C are 0%.
-            commissionRate = selectedStore?.type === 'A' ? (selectedStore.commissionRate ?? 15) : 0;
-        }
-        
-        const commission = Math.floor(subtotal * (commissionRate / 100));
-        const netProfit = subtotal - commission;
-        return { price, subtotal, commission, netProfit };
-    };
-
-    const totals = useMemo(() => {
-        let totalQty = 0, totalAmt = 0, totalComm = 0, totalNet = 0;
-        selectableProducts.forEach(product => {
-            const qty = salesData[product.id] || 0;
-            if (qty > 0) {
-                const { subtotal, commission, netProfit } = calculateRowDetails(product, qty);
-                totalQty += qty; totalAmt += subtotal; totalComm += commission; totalNet += netProfit;
-            }
+    const originalLines = useMemo(() => {
+        const grouped = new Map<string, { line: Sale["items"][number]; index: number }[]>();
+        editingSale?.items.forEach((line, index) => {
+            if (!grouped.has(line.productId)) grouped.set(line.productId, []);
+            const subtotal = saleLineAmount(line);
+            const commission = line.commission ?? 0;
+            grouped.get(line.productId)!.push({ line: { ...line, subtotal, commission,
+                priceAtSale: line.priceAtSale ?? (line.quantity ? subtotal / line.quantity : 0),
+                netProfit: line.netProfit ?? subtotal - commission }, index });
         });
-        return { totalQty, totalAmt, totalComm, totalNet };
-    }, [selectableProducts, salesData, selectedStoreIdRaw, isSpotSelection, selectedStore, editingSale]);
+        return grouped;
+    }, [editingSale]);
+
+    const sameRecipient = editingSale?.storeId === selectedStoreIdRaw &&
+        (editingSale.recipientType ?? "store") === (isSpotSelection ? "spot" : "store");
+
+    const calculatedRows = useMemo(() => {
+        const rows = new Map<string, Sale["items"]>();
+        for (const product of selectableProducts) {
+            const qty = salesData[product.id] ?? 0;
+            const originals = originalLines.get(product.id);
+            const storePrice = !isSpotSelection ? product.storePrices?.find(p => p.storeId === selectedStoreIdRaw)?.price : undefined;
+            const wholesale = selectedStore?.type === "B" && !isSpotSelection
+                ? product.storeWholesalePrices?.find(p => p.storeId === selectedStoreIdRaw)?.price : undefined;
+            const price = (wholesale && wholesale > 0 ? wholesale : storePrice && storePrice > 0 ? storePrice : product.sellingPrice);
+            const priceLine = (quantity: number, original?: Sale["items"][number]) => {
+                if (original && sameRecipient) return resizeSaleLine(original, quantity);
+                const subtotal = price * quantity;
+                const commission = !isSpotSelection && selectedStore?.type === "A"
+                    ? Math.floor(subtotal * ((selectedStore.commissionRate ?? 15) / 100)) : 0;
+                return { productId: product.id, quantity, priceAtSale: price, subtotal, commission, netProfit: subtotal - commission,
+                    ...(original?.productName ? { productName: original.productName } : {}),
+                    ...(original?.catalogObjectId ? { catalogObjectId: original.catalogObjectId } : {}) };
+            };
+            rows.set(product.id, originals?.length
+                ? originals.map(({ line, index }) => priceLine(originals.length === 1 ? qty : lineQuantities[index] ?? line.quantity, line))
+                : [priceLine(qty)]);
+        }
+        return rows;
+    }, [selectableProducts, salesData, originalLines, sameRecipient, lineQuantities, selectedStore, selectedStoreIdRaw, isSpotSelection]);
+
+    const saleItems = useMemo(() => Array.from(calculatedRows.values()).flat().filter(line => line.quantity !== 0 || line.subtotal !== 0), [calculatedRows]);
+    const totals = useMemo(() => {
+        const sum = (items: Sale["items"]) => items.reduce((result, line) => ({
+            totalQty: result.totalQty + line.quantity, totalAmt: result.totalAmt + saleLineAmount(line),
+            totalComm: result.totalComm + (line.commission ?? 0), totalNet: result.totalNet + (line.netProfit ?? saleLineAmount(line) - (line.commission ?? 0)),
+        }), { totalQty: 0, totalAmt: 0, totalComm: 0, totalNet: 0 });
+        const result = sum(saleItems);
+        if (editingSale) {
+            const original = sum(editingSale.items);
+            result.totalAmt += editingSale.totalAmount - original.totalAmt;
+            result.totalComm += editingSale.totalCommission - original.totalComm;
+            result.totalNet += editingSale.totalNetProfit - original.totalNet;
+        }
+        return result;
+    }, [saleItems, editingSale]);
 
     const handleSave = async () => {
         if (!selectedStoreIdRaw) return;
         if (totals.totalQty === 0) { alert("売上個数を入力してください。"); return; }
         setIsSaving(true);
         try {
-            const saleItems = selectableProducts.filter(p => (salesData[p.id] || 0) > 0).map(p => {
-                const qty = salesData[p.id];
-                const details = calculateRowDetails(p, qty);
-                return { productId: p.id, quantity: qty, priceAtSale: details.price, subtotal: details.subtotal, commission: details.commission, netProfit: details.netProfit };
-            });
-
             const saleData = {
                 storeId: selectedStoreIdRaw,
                 storeName: isSpotSelection ? selectedSpot?.name : selectedStore?.name,
@@ -380,7 +398,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                 shippingCost,
                 platformFee,
                 packagingCost,
-                customerId: isSpotSelection ? selectedStoreIdRaw : "一般消費者",
+                customerId: sameRecipient && editingSale?.customerId ? editingSale.customerId : isSpotSelection ? selectedStoreIdRaw : "一般消費者",
                 ...(inputMode === 'daily' && weatherInfo ? {
                     weather: weatherInfo.weather,
                     weatherMain: weatherInfo.weatherMain,
@@ -813,7 +831,11 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                                     <tbody>
                                         {sortedProducts.map(product => {
                                             const qty = salesData[product.id] || 0;
-                                            const { price, subtotal, netProfit } = calculateRowDetails(product, qty);
+                                            const lines = calculatedRows.get(product.id)!;
+                                            const originals = originalLines.get(product.id) ?? [];
+                                            const subtotal = lines.reduce((sum, line) => sum + saleLineAmount(line), 0);
+                                            const netProfit = lines.reduce((sum, line) => sum + line.netProfit, 0);
+                                            const price = lines[0].priceAtSale;
                                             return (
                                                 <tr key={product.id} className="border-b border-slate-50 hover:bg-slate-50/50 transition-colors group">
                                                     <td className="px-6 py-4">
@@ -827,8 +849,19 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                                                             <div className="text-[10px] text-slate-500 font-medium">{product.variantName}</div>
                                                         )}
                                                     </td>
-                                                    <td className="px-6 py-4 text-right"><div className="text-sm font-medium text-slate-600">¥{price.toLocaleString()}</div></td>
+                                                    <td className="px-6 py-4 text-right"><div className="text-sm font-medium text-slate-600">{lines.length > 1 ? "明細別" : `¥${price.toLocaleString()}`}</div></td>
                                                     <td className="px-6 py-4">
+                                                        {originals.length > 1 ? originals.map(({ line, index }, position) => (
+                                                            <label key={index} className="flex items-center gap-2 text-xs">
+                                                                {line.productName || `明細${position + 1}`} ¥{lines[position].priceAtSale}
+                                                                <NumberInput min={0} value={lineQuantities[index] ?? line.quantity}
+                                                                    onChange={value => {
+                                                                        const quantity = Math.max(0, Math.trunc(value ?? 0));
+                                                                        setLineQuantities(prev => ({ ...prev, [index]: quantity }));
+                                                                        setSalesData(prev => ({ ...prev, [product.id]: qty - (lineQuantities[index] ?? line.quantity) + quantity }));
+                                                                    }} className="w-20 border rounded p-2" />
+                                                            </label>
+                                                        )) : (
                                                         <NumberInput
                                                             min={0}
                                                             value={salesData[product.id]}
@@ -836,6 +869,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                                                             className={`w-full px-3 py-2 text-center font-black rounded-lg border transition-all ${qty > 0 ? 'bg-blue-50 border-blue-200 text-blue-600 ring-2 ring-blue-500/10' : 'bg-white border-slate-200 text-slate-400 focus:border-blue-400 focus:text-slate-900'} focus:outline-none`}
                                                             placeholder="0"
                                                         />
+                                                        )}
                                                     </td>
                                                     <td className="px-6 py-4 text-right"><div className={`text-sm font-bold ${qty > 0 ? 'text-slate-900' : 'text-slate-300'}`}>¥{subtotal.toLocaleString()}</div></td>
                                                     <td className="px-6 py-4 text-right"><div className={`text-sm font-black ${qty > 0 ? 'text-blue-600' : 'text-slate-200'}`}>¥{netProfit.toLocaleString()}</div></td>
@@ -912,7 +946,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
     // Filter controls
     const [selectedLogType, setLogType] = useState<'daily' | 'monthly'>('daily');
     const [filterStoreId, setFilterStoreId] = useState<string>("");
-    const [filterMonth, setFilterMonth] = useState<string>(new Date().toISOString().slice(0, 7));
+    const [filterMonth, setFilterMonth] = useState<string>(japanDate().slice(0, 7));
     const [filterYear, setFilterYear] = useState<string>(new Date().getFullYear().toString());
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [showSalesTrash, setShowTrash] = useState(false);
@@ -1129,6 +1163,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         return m;
     }, [dailyReports, dailyWeather]);
 
+    const saleQuantities = useMemo(() => new Map(filteredSales.map(sale => [sale.id, salesQuantities(sale.items)])), [filteredSales]);
     // All product IDs that appear in filtered sales (for column headers)
     const usedProductIds = useMemo(() => {
         const ids = new Set<string>();
@@ -1159,7 +1194,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         // Achievement rate if store selected
         let achievementRate = 0;
         let storeGoal = 0;
-        if (filterStoreId) {
+        if (filterStoreId && logType === 'daily') {
             const filterParts = filterStoreId.split(':');
             const targetId = filterParts.length === 2 ? filterParts[1] : filterStoreId;
             const store = retailStores.find(s => s.id === targetId);
@@ -1323,11 +1358,11 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                             ¥{summary.totalAmt.toLocaleString()}
                         </div>
                         <div className="text-[10px] font-bold text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded">
-                            入金: ¥{summary.totalNet.toLocaleString()}
+                            差引手取額: ¥{summary.totalNet.toLocaleString()}
                         </div>
                     </div>
                     <div className="text-[10px] text-slate-400 font-bold border-t border-slate-50 pt-1.5 flex justify-between">
-                        <span>平均売上（日）</span>
+                        <span>{logType === 'monthly' ? '記録月あたり売上' : '記録日あたり売上'}</span>
                         <span className="text-slate-600">¥{Math.round(summary.avgDailySales).toLocaleString()}</span>
                     </div>
                 </div>
@@ -1355,7 +1390,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                     ) : (
                         <div className="flex flex-col items-center justify-center h-full pt-1 opacity-40">
                             <Target className="w-5 h-5 text-slate-300 mb-1" />
-                            <span className="text-[10px] font-bold text-slate-400">目標未設定</span>
+                            <span className="text-[10px] font-bold text-slate-400">{logType === 'monthly' ? '日次集計で表示' : '目標未設定'}</span>
                         </div>
                     )}
                 </div>
@@ -1366,7 +1401,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                         {summary.totalQty.toLocaleString()}<small className="ml-1 text-xs text-slate-400">個</small>
                     </div>
                     <div className="text-[10px] text-slate-400 font-bold border-t border-slate-50 pt-1.5 flex justify-between">
-                        <span>日平均</span>
+                        <span>{logType === 'monthly' ? '記録月あたり' : '記録日あたり'}</span>
                         <span className="text-slate-600">{(summary.totalQty / summary.daysInPeriod).toFixed(1)}個</span>
                     </div>
                 </div>
@@ -1441,7 +1476,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                             onClick={() => requestSort('totalNetProfit')}
                                         >
                                             <div className="flex items-center justify-end gap-2 text-right">
-                                                入金額 {getSortIcon('totalNetProfit')}
+                                                差引手取額 {getSortIcon('totalNetProfit')}
                                             </div>
                                         </th>
                                         <th className="px-4 py-3 text-center text-xs font-black text-slate-500 uppercase tracking-wider whitespace-nowrap w-24">操作</th>
@@ -1461,8 +1496,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                                 weatherMain: sale.weatherMain ?? mw?.weatherMain
                                               }
                                             : mw;
-                                        const itemQtyMap: Record<string, number> = {};
-                                        sale.items.forEach(it => { itemQtyMap[it.productId] = it.quantity; });
+                                        const itemQtyMap = saleQuantities.get(sale.id)!;
 
                                         const dateObj = new Date(sale.period);
                                         const dayOfWeek = dateObj.getDay();
@@ -1568,7 +1602,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                                         </div>
                                                     ) : ((sale as any).isInvoice || (sale as any).isDeliveryNote) ? (
                                                         <Link
-                                                            href={`/documents?id=${sale.id}`}
+                                                            href={recordHref('/documents', sale.id)}
                                                             className="p-1.5 text-blue-400 hover:bg-slate-50 rounded-lg inline-block"
                                                             title={(sale as any).isDeliveryNote ? "納品書詳細を表示" : "請求書詳細を表示"}
                                                         >
@@ -1597,7 +1631,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                             商品別合計
                                         </td>
                                         {usedProductIds.map(pid => {
-                                            const total = filteredSales.reduce((sum, s) => sum + (s.items.find(it => it.productId === pid)?.quantity ?? 0), 0);
+                                            const total = filteredSales.reduce((sum, s) => sum + (saleQuantities.get(s.id)?.[pid] ?? 0), 0);
                                             return (
                                                 <td key={pid} className="px-3 py-3 text-center">
                                                     {total > 0 ? <span className="text-sm font-black text-slate-700">{total}</span> : <span className="text-slate-200 text-xs">—</span>}
@@ -1679,7 +1713,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                                     <div className="text-xs truncate max-w-[150px]">{productMap[pid] ?? pid}</div>
                                                 </td>
                                                 {sortedSales.map(sale => {
-                                                    const qty = sale.items.find(it => it.productId === pid)?.quantity ?? 0;
+                                                    const qty = saleQuantities.get(sale.id)?.[pid] ?? 0;
                                                     rowQtyTotal += qty;
                                                     return (
                                                         <td key={`${sale.id}-${pid}`} className="px-3 py-3 text-center">
@@ -1715,7 +1749,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                     </tr>
                                     <tr className="bg-slate-50/80">
                                         <td className="px-6 py-3 text-[10px] font-black text-slate-400 uppercase tracking-widest sticky left-0 bg-slate-50 z-10 border-r border-slate-200">
-                                            日毎入金額 (¥)
+                                            差引手取額 (¥)
                                         </td>
                                         {sortedSales.map(sale => (
                                             <td key={`net-${sale.id}`} className="px-3 py-3 text-center text-[10px] font-bold text-slate-500">
@@ -1785,7 +1819,7 @@ function SalesView({ filterDate, highlightId, initialTab }: {
         });
 
         const csv = convertToCSV(exportRows);
-        downloadCSV(csv, `sales_export_${new Date().toISOString().slice(0, 10)}.csv`);
+        downloadCSV(csv, `sales_export_${japanDate()}.csv`);
     };
 
     // Show success toast from input tab — handled inside SalesInputTab

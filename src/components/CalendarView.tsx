@@ -17,6 +17,7 @@ import {
     Sparkles
 } from "lucide-react";
 import { useStore, type Sale } from "@/lib/store";
+import { matchesPurchaseDate } from "@/lib/navigation";
 import { getHolidayName } from "@/lib/holidays";
 
 export const CalendarView: React.FC = () => {
@@ -104,9 +105,9 @@ export const CalendarView: React.FC = () => {
         const hasOfficeReport = reports.some(r => r.type === 'office');
 
         // Purchases filtering by various dates
-        const dayOrdered = purchases.filter(p => !p.isTrashed && p.orderDate === dateStr);
-        const dayReceived = purchases.filter(p => !p.isTrashed && (p.receivedDate === dateStr || (p.status === 'received' && p.arrivalDate === dateStr)));
-        const dayPaid = purchases.filter(p => !p.isTrashed && p.paymentDate === dateStr);
+        const dayOrdered = purchases.filter(p => !p.isTrashed && matchesPurchaseDate(p, dateStr, "ordered"));
+        const dayReceived = purchases.filter(p => !p.isTrashed && matchesPurchaseDate(p, dateStr, "received"));
+        const dayPaid = purchases.filter(p => !p.isTrashed && matchesPurchaseDate(p, dateStr, "paid"));
 
         const getSupplierNames = (purchaseList: typeof purchases) => {
             return purchaseList.map(p => {
@@ -187,7 +188,7 @@ export const CalendarView: React.FC = () => {
 
             {dayData.purchaseEvents.ordered > 0 && (
                 <Link
-                    href={`/purchases?date=${dayDate}`}
+                    href={`/purchases?date=${dayDate}&event=ordered`}
                     className="flex items-center gap-1.5 text-[9px] sm:text-[11px] font-bold text-amber-600 truncate hover:bg-amber-100/50 rounded-lg px-2 -mx-1 transition-all py-1 group/link"
                     title={`発注:\n${dayData.purchaseEvents.orderedSuppliers.join('\n')}`}
                 >
@@ -201,7 +202,7 @@ export const CalendarView: React.FC = () => {
 
             {dayData.purchaseEvents.received > 0 && (
                 <Link
-                    href={`/purchases?date=${dayDate}`}
+                    href={`/purchases?date=${dayDate}&event=received`}
                     className="flex items-center gap-1.5 text-[9px] sm:text-[11px] font-bold text-emerald-600 truncate hover:bg-emerald-100/50 rounded-lg px-2 -mx-1 transition-all py-1 group/link"
                     title={`仕入:\n${dayData.purchaseEvents.receivedSuppliers.join('\n')}`}
                 >
@@ -215,7 +216,7 @@ export const CalendarView: React.FC = () => {
 
             {dayData.purchaseEvents.paid > 0 && (
                 <Link
-                    href={`/purchases?date=${dayDate}`}
+                    href={`/purchases?date=${dayDate}&event=paid`}
                     className="flex items-center gap-1.5 text-[9px] sm:text-[11px] font-bold text-indigo-600 truncate hover:bg-indigo-100/50 rounded-lg px-2 -mx-1 transition-all py-1 group/link"
                     title={`支払:\n${dayData.purchaseEvents.paidSuppliers.join('\n')}`}
                 >

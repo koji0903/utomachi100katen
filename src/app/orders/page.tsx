@@ -1,5 +1,6 @@
 "use client";
 
+import { recordHref } from "@/lib/navigation";
 import { saleLineAmount } from "@/lib/accountingConsistency";
 import { useState, useMemo } from "react";
 import Link from "next/link";
@@ -506,7 +507,7 @@ export default function OrdersPage() {
                                                         <Edit2 className="w-3.5 h-3.5" />
                                                     </button>
                                                     <Link
-                                                        href={((sale as any).isInvoice || (sale as any).isDeliveryNote) ? `/documents?id=${sale.id}` : `/sales?id=${sale.id}`}
+                                                        href={recordHref(((sale as any).isInvoice || (sale as any).isDeliveryNote) ? "/documents" : "/sales", sale.id)}
                                                         className="p-1.5 bg-slate-50 text-slate-650 rounded-lg hover:bg-slate-100 transition-colors"
                                                         title={((sale as any).isInvoice || (sale as any).isDeliveryNote) ? "帳票管理で確認・編集" : "売上管理で数量・商品を編集"}
                                                     >

@@ -15,7 +15,7 @@ import {
     assertSucceeds,
 } from "@firebase/rules-unit-testing";
 import { collection, doc, getDoc, getDocs, increment, serverTimestamp, setDoc } from "firebase/firestore";
-import { readInvoicePaymentRecords, runInventoryRecordTransaction } from "../src/lib/inventoryRecordTransaction";
+import { writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "../src/lib/inventoryRecordTransaction";
 import { getInvoicePaymentError } from "../src/lib/accountingConsistency";
 import { diffInventoryEffects, getPurchaseInventoryEffects } from "../src/lib/inventoryConsistency";
 import * as fs from "node:fs";
@@ -43,6 +43,26 @@ beforeEach(async () => {
 });
 
 describe("firestore.rules", () => {
+    it("仕入支払は金額変更時に全件取り消し、確定時は入荷数を保持する", async () => {
+        const db = testEnv.authenticatedContext("user").firestore();
+        const first = doc(db, "inbound_shipments/a");
+        const second = doc(db, "inbound_shipments/b");
+        const monthly = doc(db, "payment_records/2026-12_vendor");
+        const purchase = { supplierId: "vendor", status: "received" as const, receivedDate: "2026-12-01",
+            totalAmount: 500, items: [{ productId: "p", quantity: 3, receivedQuantity: 0 }] };
+        await setDoc(first, purchase);
+        await setDoc(second, { ...purchase, totalAmount: 600 });
+        const targets = [{ id: "a", ...purchase }, { id: "b", ...purchase }];
+        const pay = () => writeSupplierPayment(monthly, "vendor", "2026-12", targets, "paid", "2026-12-03");
+        await expect(pay()).rejects.toThrow("仕入伝票が変更");
+        expect((await getDoc(first)).data()?.status).toBe("received");
+        expect((await getDoc(monthly)).exists()).toBe(false);
+        targets[1].totalAmount = 600;
+        await pay();
+        expect((await getDoc(first)).data()).toMatchObject({ status: "paid", items: purchase.items, paymentDate: "2026-12-03" });
+        expect((await getDoc(monthly)).data()).toMatchObject({ totalAmount: 1100, status: "paid" });
+    });
+
     it("同じ仕入を2端末で編集・削除しても在庫差分を二重反映しない", async () => {
         const first = testEnv.authenticatedContext("first").firestore();
         const second = testEnv.authenticatedContext("second").firestore();
