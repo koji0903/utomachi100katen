@@ -1,6 +1,7 @@
 // src/lib/store.ts
 "use client";
 
+import { compareProducts } from "./productCatalog";
 import { useMemo } from "react";
 import useSWR from "swr";
 import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp, getDoc, writeBatch, increment, runTransaction } from "firebase/firestore";
@@ -729,6 +730,7 @@ export interface StoreStockMovement extends BaseEntity {
 }
 
 export interface Product extends BaseEntity {
+    nameKana?: string;
     id: string;
     name: string;
     variantName?: string; // e.g., "Mega Bottle", "Craft", "100g"
@@ -3209,13 +3211,14 @@ export function useStore() {
         return mappedResult.sort((a, b) => b.period.localeCompare(a.period));
     }, [sales, issuedDocuments, transactions, retailStores]);
 
+    const catalogProducts = useMemo(() => [...products].sort(compareProducts), [products]);
     return {
         isLoaded,
         companySettings,
         saveCompanySettings,
         brands,
         suppliers,
-        products,
+        products: catalogProducts,
         retailStores,
         purchases,
         paymentRecords,

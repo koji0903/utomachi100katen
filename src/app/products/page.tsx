@@ -1,5 +1,6 @@
 "use client";
 
+import { compareProducts, matchesProduct } from "@/lib/productCatalog";
 import { useState, useMemo } from "react";
 import { Plus, Search, Filter, Edit2, Trash2, Image as ImageIcon, Store, Box, HelpCircle, Sparkles, AlertTriangle, History, ArrowUpDown, ChevronUp, ChevronDown, RotateCcw, RefreshCw, User, Layers, Link2 } from "lucide-react";
 import { useStore, Product } from "@/lib/store";
@@ -25,20 +26,13 @@ export default function ProductsPage() {
   const [showTrash, setShowTrash] = useState(false);
   const [isAmazonMappingOpen, setIsAmazonMappingOpen] = useState(false);
 
-  // Note: The instruction provided a `filteredProducts` definition that uses `selectedBrands`
-  // and a different filtering logic. To maintain syntactic correctness and align with the
-  // existing `selectedBrandId` state, the `filteredProducts` logic is adapted to use
-  // `selectedBrandId` and the original search criteria, while still being wrapped in `useMemo`
-  // and moved as requested.
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
       const matchTrash = !!product.isTrashed === showTrash;
       // Get the supplier and brand names for searching
       const supplier = suppliers.find(s => s.id === product.supplierId);
       const brand = brands.find(b => b.id === product.brandId);
-      const searchTarget = `${product.name} ${product.variantName || ""} ${supplier?.name || ""} ${brand?.name || ""}`.toLowerCase();
-
-      const matchesSearch = searchTarget.includes(searchQuery.toLowerCase());
+      const matchesSearch = matchesProduct(product, searchQuery, supplier?.name ?? "", brand?.name ?? "");
       const matchesBrand = selectedBrandId === "all" || product.brandId === selectedBrandId;
 
       return matchesSearch && matchesBrand && matchTrash;
@@ -54,9 +48,7 @@ export default function ProductsPage() {
 
       switch (sortConfig.key) {
         case 'name':
-          aValue = a.name;
-          bValue = b.name;
-          break;
+          return compareProducts(a, b) * (sortConfig.direction === 'asc' ? 1 : -1);
         case 'brand':
           aValue = brands.find(brand => brand.id === a.brandId)?.name || "";
           bValue = brands.find(brand => brand.id === b.brandId)?.name || "";
@@ -426,14 +418,14 @@ export default function ProductsPage() {
       </div>
 
       {/* Desktop Table Container */}
-      <div className="hidden sm:block bg-white rounded-[32px] shadow-xl shadow-slate-200/60 border border-slate-100 overflow-hidden">
+      <div className="bg-white rounded-[32px] shadow-xl shadow-slate-200/60 border border-slate-100 overflow-hidden">
         {/* Search & Filter Bar */}
         <div className="p-6 border-b border-slate-100 flex flex-col sm:flex-row gap-4 bg-slate-50/30">
           <div className="relative flex-1 max-w-lg group">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5 group-focus-within:text-blue-600 transition-colors" />
             <input
               type="text"
-              placeholder="商品名や仕入先で検索..."
+              aria-label="商品を検索" placeholder="商品名・よみがな・規格・JANなどで検索"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-12 pr-4 py-3 bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 transition-all text-sm font-medium"
@@ -462,7 +454,7 @@ export default function ProductsPage() {
         </div>
 
         {/* Table */}
-        <div className="overflow-x-auto">
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 text-sm bg-white">

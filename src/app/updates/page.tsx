@@ -110,11 +110,24 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.34.5 */}
+                    {/* v1.35.0 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">商品管理と商品別レポートの検索を改善</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>商品によみがなを登録でき、商品一覧を読み順、同名商品を規格順で表示。</li>
+                                <li>スマートフォンの商品管理でも検索・ブランド絞り込みに対応。商品別レポートは検索した候補から対象を選択。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.34.5 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.34.5 - 2026.12.04</div>
                             <h3 className="font-bold text-slate-800 mb-2">週報・月次帳票と売上・仕入伝票の集計を修正</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>週報に発行済み帳票の売上を含め、日本時間の直近7日間を前の7日間と比較。日報サマリーは業務日付と内容の変更を反映。</li>
