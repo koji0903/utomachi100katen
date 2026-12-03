@@ -1,5 +1,6 @@
 "use client";
 
+import { matchesProduct } from "@/lib/productCatalog";
 import { useMemo, useState } from "react";
 import {
     BarChart, Bar, LineChart, Line, AreaChart, Area, ComposedChart,
@@ -165,8 +166,14 @@ export function ExecutiveSalesCockpit() {
     // ─────────────────────────────────────────────────────────────
     // 4. 商品別ビュー（特定商品の直近7日・30日 販売個数・店舗別推移）
     // ─────────────────────────────────────────────────────────────
-    const effectiveProductId = selectedProductId || (executiveKpis.topProduct?.id || activeProducts[0]?.id || "");
-
+    const [productQuery, setProductQuery] = useState("");
+    const matchingProducts = useMemo(() => {
+        const names = new Map(brands.map(b => [b.id, b.name]));
+        return activeProducts.filter(p => matchesProduct(p, productQuery, names.get(p.brandId) ?? ""));
+    }, [activeProducts, productQuery, brands]);
+    const defaultId = executiveKpis.topProduct?.id;
+    const effectiveProductId = activeProducts.find(p => p.id === selectedProductId)?.id
+        ?? activeProducts.find(p => p.id === defaultId)?.id ?? activeProducts[0]?.id ?? "";
     const targetProduct = useMemo(() => {
         return productMap.get(effectiveProductId);
     }, [productMap, effectiveProductId]);
@@ -1012,17 +1019,21 @@ export function ExecutiveSalesCockpit() {
                                 <Package className="w-3.5 h-3.5 text-blue-600" />
                                 対象商品を選択:
                             </span>
-                            <select
-                                value={effectiveProductId}
-                                onChange={e => setSelectedProductId(e.target.value)}
-                                className="px-3 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 max-w-xs sm:max-w-md"
-                            >
-                                {activeProducts.map(p => (
+                            <input type="search" aria-label="対象商品を検索" placeholder="商品名・よみがな・ブランド・JAN"
+                                value={productQuery} onChange={e => setProductQuery(e.target.value)}
+                                className="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm" />
+                            <select aria-label="レポートの対象商品"
+                                value={matchingProducts.some(p => p.id === effectiveProductId) ? effectiveProductId : ""}
+                                onChange={e => setSelectedProductId(e.target.value)} disabled={!matchingProducts.length}
+                                className="max-w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm">
+                                <option value="" disabled>{matchingProducts.length ? "対象商品を選択" : "該当する商品はありません"}</option>
+                                {matchingProducts.map(p => (
                                     <option key={p.id} value={p.id}>
-                                        {p.name} {p.variantName ? `(${p.variantName})` : ""} - 現在庫: {p.stock}個
+                                        {p.name} {p.variantName}（{brands.find(b => b.id === p.brandId)?.name || p.id}・在庫 {p.stock}個）
                                     </option>
                                 ))}
                             </select>
+                            <span role="status" className="text-xs text-slate-500">候補 {matchingProducts.length}件</span>
                         </div>
 
                         {/* Period Switch */}

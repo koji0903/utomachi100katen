@@ -28,6 +28,7 @@ export function ProductModal({ isOpen, onClose, initialData }: ProductModalProps
 
     const defaultFormData = useMemo(() => ({
         name: "",
+        nameKana: "",
         variantName: "",
         brandId: "",
         supplierId: "",
@@ -105,6 +106,7 @@ export function ProductModal({ isOpen, onClose, initialData }: ProductModalProps
             const initialVariantIds = initialData.shopifyVariantIds || (initialData.shopifyVariantId ? [initialData.shopifyVariantId] : []);
             setFormData({
                 name: initialData.name,
+                nameKana: initialData.nameKana ?? "",
                 variantName: initialData.variantName || "",
                 brandId: initialData.brandId,
                 supplierId: initialData.supplierId,
@@ -552,6 +554,11 @@ JANコード: ${formData.janCode || "なし"}
                                                 className="w-full px-4 py-2.5 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1e3a8a]/20 focus:border-[#1e3a8a] transition-all bg-slate-50 focus:bg-white"
                                                 placeholder="例: 宇土の恵み 焼き海苔"
                                             />
+                                            <label className="block text-sm font-semibold text-slate-700 mt-3">
+                                                よみがな（五十音順・検索用）
+                                                <input value={formData.nameKana} onChange={e => setFormData({ ...formData, nameKana: e.target.value })}
+                                                    placeholder="例: うとのめぐみ やきのり" className="mt-1 w-full px-4 py-2.5 border border-slate-300 rounded-lg" />
+                                            </label>
                                         </div>
                                         <div className="space-y-2">
                                             <label className="text-sm font-semibold text-slate-700 block">タイプ・容器・重量</label>

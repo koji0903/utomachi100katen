@@ -11,10 +11,11 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.34.5";
+export const CURRENT_VERSION = "v1.35.0";
 export const RELEASE_DATE = "2026.12.04";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    { name: "商品カタログの検索と五十音順表示", description: "商品によみがなを登録でき、商品管理と商品別レポートで規格・ブランド・JANを含めて検索できます。", status: "completed" },
     {
         name: "週報・日報サマリーと伝票の整合性",
         description: "週報の集計期間、日報の再分析、売上の複数明細、入荷数の保持、カレンダーの発注・入荷・支払別表示に対応。",
