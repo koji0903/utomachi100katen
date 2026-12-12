@@ -44,31 +44,48 @@ export function convertToCSV<T extends object>(data: T[]): string {
 /**
  * Parses a CSV string into an array of objects.
  */
-export function parseCSV(csvText: string): any[] {
-    const lines = csvText.split(/\r?\n/);
-    if (lines.length < 2) return [];
-
-    const headers = lines[0].split(",");
-    const result = [];
-
-    for (let i = 1; i < lines.length; i++) {
-        if (!lines[i].trim()) continue;
-
-        const currentLine = lines[i].split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/); // Split by comma outside quotes
-        const obj: any = {};
-
-        for (let j = 0; j < headers.length; j++) {
-            let val = currentLine[j] || "";
-            // Remove surrounding quotes
-            if (val.startsWith('"') && val.endsWith('"')) {
-                val = val.substring(1, val.length - 1).replace(/""/g, '"');
+export function parseCSV(csvText: string): Record<string, string>[] {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let value = "";
+    let quoted = false;
+    let closed = false;
+    const text = csvText.replace(/^\uFEFF/, "");
+    for (let i = 0; i <= text.length; i++) {
+        const char = text[i] ?? "\n";
+        if (quoted) {
+            if (char !== '"') value += char;
+            else if (text[i + 1] === '"') { value += '"'; i++; }
+            else { quoted = false; closed = true; }
+        } else if (char === "," || char === "\n" || char === "\r") {
+            row.push(value);
+            value = "";
+            closed = false;
+            if (char !== ",") {
+                if (row.some(cell => cell.trim())) rows.push(row);
+                row = [];
             }
-            obj[headers[j].trim()] = val;
-        }
-        result.push(obj);
+        } else if (char === '"' && !value && !closed) {
+            quoted = true;
+        } else if (closed || char === '"') {
+            throw new Error("CSVの引用符が不正です。");
+        } else value += char;
     }
+    if (quoted) throw new Error("CSVの引用符が閉じていません。");
+    const headers = rows.shift()?.map(cell => cell.trim()) ?? [];
+    if (new Set(headers).size !== headers.length) throw new Error("CSVの列名が重複しています。");
+    return rows.map(cells => {
+        if (cells.length !== headers.length) throw new Error("CSVの列数が一致しません。");
+        return Object.fromEntries(headers.map((key, index) => [key, cells[index]]));
+    });
+}
 
-    return result;
+export function productNumbers(row: Record<string, string>) {
+    const keys = ["仕入価格", "販売価格", "在庫数", "アラート閾値"];
+    if (keys.some(key => !row[key]?.trim() || !Number.isFinite(Number(row[key])))) return null;
+    const [costPrice, sellingPrice, stock, alertThreshold] = keys.map(key => Number(row[key]));
+    if (costPrice < 0 || sellingPrice < 0 || alertThreshold < 0) return null;
+    return { costPrice, sellingPrice, stock, alertThreshold };
 }
 
 /**

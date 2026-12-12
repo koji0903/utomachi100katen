@@ -10,7 +10,7 @@ import { AmazonMappingModal } from "@/components/AmazonMappingModal";
 import { showNotification } from "@/lib/notifications";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
 import { calculateDaysRemaining, getStockoutStatus } from "@/lib/stockUtils";
-import { convertToCSV, parseCSV, downloadCSV } from "@/lib/csvUtils";
+import { convertToCSV, parseCSV, productNumbers, downloadCSV } from "@/lib/csvUtils";
 import { useRef } from "react";
 import Link from "next/link";
 
@@ -125,6 +125,7 @@ export default function ProductsPage() {
     const exportData = products.filter(p => !p.isTrashed).map(p => ({
       ID: p.id,
       商品名: p.name,
+      よみがな: p.nameKana ?? "",
       バリエーション: p.variantName || "",
       ブランドID: p.brandId,
       ブランド名: brands.find(b => b.id === p.brandId)?.name || "",
@@ -133,7 +134,7 @@ export default function ProductsPage() {
       仕入価格: p.costPrice,
       販売価格: p.sellingPrice,
       在庫数: p.stock,
-      アラート閾値: p.alertThreshold || 20,
+      アラート閾値: p.alertThreshold ?? 20,
       JANコード: p.janCode || "",
       税率: p.taxRate === 'reduced' ? '8%' : '10%',
     }));
@@ -146,48 +147,58 @@ export default function ProductsPage() {
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (checkIsDemoMode()) {
+      e.target.value = "";
+      showNotification("デモモードでは商品を取り込めません。", "error");
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       const text = event.target?.result as string;
       if (!text) return;
 
+      let updatedCount = 0;
+      let addedCount = 0;
       try {
         const rows = parseCSV(text);
-        let updatedCount = 0;
-        let addedCount = 0;
+        const ids = rows.map(row => row["ID"]?.trim()).filter(Boolean);
+        if (ids.length !== new Set(ids).size) throw new Error("商品IDが重複しています。");
         let skippedCount = 0;
 
         for (const row of rows) {
           const supplierId = row["仕入先ID"]?.trim();
           const supplierName = row["仕入先名"]?.trim();
-          const activeSupplier = suppliers.find(supplier =>
+          const matches = suppliers.filter(supplier =>
             !supplier.isTrashed && (
               supplier.id === supplierId ||
               (!supplierId && supplier.name === supplierName)
             )
           );
 
-          if (!row["商品名"]?.trim() || !activeSupplier) {
+          const activeSupplier = matches.length === 1 ? matches[0] : undefined;
+          const numbers = productNumbers(row);
+          const id = row["ID"]?.trim();
+          const existing = id ? products.find(p => p.id === id && !p.isTrashed) : undefined;
+          if (!numbers || (id && !existing) || !row["商品名"]?.trim() || !activeSupplier) {
             skippedCount++;
             continue;
           }
 
           const productData: Omit<Product, "id" | "createdAt"> = {
             name: row["商品名"].trim(),
-            variantName: row["バリエーション"],
-            brandId: row["ブランドID"],
+            variantName: row["バリエーション"] ?? existing?.variantName ?? "",
+            brandId: row["ブランドID"] ?? existing?.brandId ?? "",
+            producerId: activeSupplier.id,
             supplierId: activeSupplier.id,
-            costPrice: Number(row["仕入価格"]),
-            sellingPrice: Number(row["販売価格"]),
-            stock: Number(row["在庫数"]),
-            alertThreshold: Number(row["アラート閾値"]),
-            janCode: row["JANコード"],
-            taxRate: row["税率"]?.includes("8") || row["税率"]?.includes("軽減") ? 'reduced' : 'standard',
+            ...numbers,
+            ...("よみがな" in row ? { nameKana: row["よみがな"].trim() } : {}),
+            janCode: row["JANコード"] ?? existing?.janCode ?? "",
+            taxRate: !row["税率"]?.trim() ? existing?.taxRate ?? "standard" : row["税率"]?.includes("8") || row["税率"]?.includes("軽減") ? 'reduced' : 'standard',
           };
 
-          if (row["ID"] && products.find(p => p.id === row["ID"])) {
-            await updateProduct(row["ID"], productData);
+          if (existing) {
+            await updateProduct(existing.id, productData);
             updatedCount++;
           } else {
             await addProduct(productData);
@@ -195,12 +206,12 @@ export default function ProductsPage() {
           }
         }
         const skippedMessage = skippedCount > 0
-          ? `, スキップ ${skippedCount}件（商品名または有効な仕入先が未設定）`
+          ? `, スキップ ${skippedCount}件（商品ID・商品名・仕入先・価格・在庫数・閾値を確認）`
           : "";
         showNotification(`インポート完了: 更新 ${updatedCount}件, 新規 ${addedCount}件${skippedMessage}`, skippedCount > 0 ? "error" : undefined);
       } catch (err) {
         console.error("CSV Import error:", err);
-        showNotification("CSVの読み込みに失敗しました。形式を確認してください。");
+        showNotification(`取込中断（更新済み ${updatedCount}件、新規登録済み ${addedCount}件）。${err instanceof Error ? err.message : "CSVの形式を確認してください。"}`, "error");
       }
     };
     reader.readAsText(file);

@@ -1,5 +1,8 @@
 "use client";
 
+import { monthlyInvoicePayments } from "@/lib/accountingConsistency";
+import { japanDate } from "@/lib/businessDate";
+
 import { useState, useMemo, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -235,12 +238,7 @@ function DocumentsPageContent() {
             }
         });
         
-        const currentMonth = new Date().toISOString().slice(0, 7);
-        const activeInvoiceIds = new Set(activeInvoices.map(invoice => invoice.id));
-        const thisMonthPayments = invoicePayments
-            .filter(p => !p.isTrashed && activeInvoiceIds.has(p.invoiceId) && (p.date || '').startsWith(currentMonth))
-            .reduce((sum, p) => sum + p.amount, 0);
-            
+        const thisMonthPayments = monthlyInvoicePayments(activeInvoices, invoicePayments, japanDate().slice(0, 7));
         return { unpaidCount, arBalance, thisMonthPayments };
     }, [issuedDocuments, invoicePayments, isLoaded]);
 

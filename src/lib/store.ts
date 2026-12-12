@@ -1,6 +1,8 @@
 // src/lib/store.ts
 "use client";
 
+import { japanDate } from "./businessDate";
+
 import { compareProducts } from "./productCatalog";
 import { useMemo } from "react";
 import useSWR from "swr";
@@ -10,7 +12,8 @@ import { db } from "@/lib/firebase";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 import { useAuth } from "@/lib/authContext";
 import { getMockData } from "@/lib/mockData";
-import { writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "@/lib/inventoryRecordTransaction";
+import { assertAuditDraft, auditFields } from "./auditFields";
+import { cancelInventoryRecord, writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "@/lib/inventoryRecordTransaction";
 import {
     diffInventoryEffects,
     getDeliveryNoteInventoryEffects,
@@ -1070,12 +1073,22 @@ export function useStore() {
         mutateProducts();
     };
 
-    const updateProduct = async (id: string, productUpdate: Partial<Omit<Product, "id" | "createdAt">>) => {
+    const updateProduct = async (id: string, productUpdate: Partial<Omit<Product, "id" | "createdAt">>, expectedStock = products.find(p => p.id === id)?.stock ?? 0) => {
         if (checkDemoMode()) return;
-        mutateProducts(products.map((p) => p.id === id ? { ...p, ...productUpdate } : p) as Product[], false);
-
         const docRef = doc(db, "products", id);
-        await updateDoc(docRef, productUpdate);
+        const { stock, ...fields } = productUpdate;
+        if (stock === undefined || stock === expectedStock) {
+            await updateDoc(docRef, fields);
+        } else {
+            if (!Number.isFinite(stock)) throw new Error("在庫数が不正です。");
+            await runTransaction(db, async transaction => {
+                const latest = await transaction.get(docRef);
+                if (!latest.exists() || (latest.data().stock ?? 0) !== expectedStock) {
+                    throw new Error("在庫が変更されました。最新の在庫を確認して再入力してください。");
+                }
+                transaction.update(docRef, { ...fields, stock });
+            });
+        }
         logActivity({
             type: 'update',
             category: 'product',
@@ -1513,27 +1526,23 @@ export function useStore() {
         if (inFlightTrashOps.has(opKey)) return;
         inFlightTrashOps.add(opKey);
         try {
-            const conv = stockConversions.find(c => c.id === id);
-            if (!conv || conv.isTrashed) return;
             const docRef = doc(db, "stock_conversions", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextConv = { ...conv, isTrashed: true };
-            const effects: InventoryEffect[] = [
-                { scope: 'main', productId: conv.inputProductId, quantity: conv.inputQty },
-                { scope: 'main', productId: conv.outputProductId, quantity: -conv.outputQty },
-            ];
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true });
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: new Date().toISOString().split('T')[0],
-                source: 'conversion',
-                remarks: `在庫変換取消: ${conv.notes || '備考なし'}`,
-            });
-            await batch.commit();
-            mutateStockConversions(prev => (prev || []).map(item => item.id === id ? nextConv : item), false);
-            refreshInventoryCaches(effects);
+            const effects = await cancelInventoryRecord(docRef,
+                (data, id) => ({ ...data, id } as StockConversion),
+                (batch, conv) => {
+                    const effects: InventoryEffect[] = [
+                        { scope: 'main', productId: conv.inputProductId, quantity: conv.inputQty },
+                        { scope: 'main', productId: conv.outputProductId, quantity: -conv.outputQty },
+                    ];
+                    appendInventoryEffectsToBatch(batch, effects, {
+                        referenceId: id,
+                        date: japanDate(),
+                        source: 'conversion',
+                        remarks: `在庫変換取消: ${conv.notes || '備考なし'}`,
+                    });
+                    return effects;
+                });
+            if (effects) refreshInventoryCaches(effects);
             mutateStockConversions();
         } finally {
             inFlightTrashOps.delete(opKey);
@@ -1585,31 +1594,27 @@ export function useStore() {
         if (inFlightTrashOps.has(opKey)) return;
         inFlightTrashOps.add(opKey);
         try {
-            const prod = compositeProductions.find(p => p.id === id);
-            if (!prod || prod.isTrashed) return;
             const docRef = doc(db, "composite_productions", id);
-            const serverSnap = await getDoc(docRef);
-            if (!serverSnap.exists() || serverSnap.data()?.isTrashed === true) return;
-            const nextProd = { ...prod, isTrashed: true };
-            const effects: InventoryEffect[] = [
-                { scope: 'main', productId: prod.productId, quantity: -prod.quantity },
-                ...(prod.components || []).map(component => ({
-                    scope: 'main' as const,
-                    productId: component.productId,
-                    quantity: component.quantity,
-                })),
-            ];
-            const batch = writeBatch(db);
-            batch.update(docRef, { isTrashed: true });
-            appendInventoryEffectsToBatch(batch, effects, {
-                referenceId: id,
-                date: new Date().toISOString().split('T')[0],
-                source: 'production',
-                remarks: `商品制作取消: ${prod.productName}`,
-            });
-            await batch.commit();
-            mutateCompositeProductions(prev => (prev || []).map(item => item.id === id ? nextProd : item), false);
-            refreshInventoryCaches(effects);
+            const effects = await cancelInventoryRecord(docRef,
+                (data, id) => ({ ...data, id } as CompositeProduction),
+                (batch, prod) => {
+                    const effects: InventoryEffect[] = [
+                        { scope: 'main', productId: prod.productId, quantity: -prod.quantity },
+                        ...(prod.components || []).map(component => ({
+                            scope: 'main' as const,
+                            productId: component.productId,
+                            quantity: component.quantity,
+                        })),
+                    ];
+                    appendInventoryEffectsToBatch(batch, effects, {
+                        referenceId: id,
+                        date: japanDate(),
+                        source: 'production',
+                        remarks: `商品制作取消: ${prod.productName}`,
+                    });
+                    return effects;
+                });
+            if (effects) refreshInventoryCaches(effects);
             mutateCompositeProductions();
         } finally {
             inFlightTrashOps.delete(opKey);
@@ -2895,37 +2900,33 @@ export function useStore() {
     };
 
     const addInventoryAudit = async (auditData: Omit<InventoryAudit, "id" | "createdAt">) => {
+        if (isDemoMode) throw new Error("デモモードでは棚卸しを保存できません。");
         const newRef = doc(collection(db, "inventory_audits"));
-        const newAudit = {
-            id: newRef.id,
-            ...auditData,
-            createdAt: new Date().toISOString()
-        };
-        mutateInventoryAudits([newAudit as InventoryAudit, ...inventoryAudits], false);
         await setDoc(newRef, {
-            ...auditData,
+            ...cleanObject(auditData),
+            status: "draft",
             createdAt: serverTimestamp()
         });
-        mutateInventoryAudits();
+        await mutateInventoryAudits();
         return newRef.id;
     };
 
-    const updateInventoryAudit = async (id: string, auditUpdate: Partial<Omit<InventoryAudit, "id" | "createdAt">>) => {
-        mutateInventoryAudits(inventoryAudits.map(a => a.id === id ? { ...a, ...auditUpdate } : a), false);
-        await updateDoc(doc(db, "inventory_audits", id), cleanObject(auditUpdate));
-        mutateInventoryAudits();
+    const updateInventoryAudit = async (id: string, auditUpdate: Pick<InventoryAudit, "items" | "date" | "remarks">) => {
+        if (isDemoMode) throw new Error("デモモードでは棚卸しを保存できません。");
+        const ref = doc(db, "inventory_audits", id);
+        await runTransaction(db, async transaction => {
+            assertAuditDraft((await transaction.get(ref)).data());
+            transaction.update(ref, { ...auditFields(auditUpdate), updatedAt: serverTimestamp() });
+        });
+        await mutateInventoryAudits();
     };
 
     const completeInventoryAudit = async (id: string, audit: InventoryAudit) => {
-        if (checkDemoMode()) return;
-        const currentAudit = inventoryAudits.find(item => item.id === id);
-        if (audit.status === 'completed' || currentAudit?.status === 'completed') {
-            return;
-        }
-        const now = new Date().toISOString();
-        const date = now.split('T')[0];
+        if (isDemoMode) throw new Error("デモモードでは棚卸しを確定できません。");
+        const fields = auditFields(audit);
+        const date = japanDate();
         const diffByProduct = new Map<string, number>();
-        for (const item of audit.items) {
+        for (const item of fields.items) {
             if (item.diff !== 0) {
                 diffByProduct.set(item.productId, (diffByProduct.get(item.productId) || 0) + item.diff);
             }
@@ -2937,10 +2938,9 @@ export function useStore() {
         const movementRefs = new Map(
             [...diffByProduct.keys()].map(productId => [productId, doc(collection(db, "stock_movements"))]),
         );
-        const wasApplied = await runTransaction(db, async transaction => {
+        await runTransaction(db, async transaction => {
             const latestAudit = await transaction.get(auditRef);
-            if (!latestAudit.exists()) throw new Error('棚卸し記録が見つかりません。');
-            if (latestAudit.data().status === 'completed') return false;
+            assertAuditDraft(latestAudit.data());
 
             for (const [productId, diff] of diffByProduct) {
                 const product = products.find(item => item.id === productId);
@@ -2960,21 +2960,12 @@ export function useStore() {
                 });
             }
             transaction.update(auditRef, {
+                ...fields,
                 status: 'completed',
                 completedAt: serverTimestamp(),
                 updatedAt: serverTimestamp(),
             });
-            return true;
         });
-        if (!wasApplied) return;
-
-        if (diffByProduct.size > 0) {
-            mutateProducts(
-                (prev = []) => prev.map(p => diffByProduct.has(p.id) ? { ...p, stock: (p.stock || 0) + (diffByProduct.get(p.id) || 0) } : p),
-                false
-            );
-        }
-
         mutateProducts();
         mutateStockMovements();
         mutateInventoryAudits();

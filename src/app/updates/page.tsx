@@ -110,11 +110,26 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.35.0 */}
+                    {/* v1.35.1 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">棚卸し・在庫取消と商品更新の整合性</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>取引管理と帳票の「今月入金」を日本時間で統一し、下書きや削除済み請求書への入金を除外。</li>
+                                <li>棚卸しの確定時に最新の入力内容と在庫差異を同時に保存し、確定後の一時保存を防止。</li>
+                                <li>在庫変換・商品制作の同時取消による二重反映と、商品編集時の古い在庫数の上書きを防止。</li>
+                                <li>商品CSVのよみがなと改行に対応。数値が未入力・不正な行や存在しない商品IDの行を除外。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.35.0 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.35.0 - 2026.12.04</div>
                             <h3 className="font-bold text-slate-800 mb-2">商品管理と商品別レポートの検索を改善</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>商品によみがなを登録でき、商品一覧を読み順、同名商品を規格順で表示。</li>

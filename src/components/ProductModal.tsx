@@ -333,7 +333,7 @@ JANコード: ${formData.janCode || "なし"}
             };
 
             if (initialData && initialData.id) {
-                await updateProduct(initialData.id, finalData);
+                await updateProduct(initialData.id, finalData, initialData.stock ?? 0);
                 showNotification("商品を更新しました。");
             } else {
                 await addProduct(finalData);

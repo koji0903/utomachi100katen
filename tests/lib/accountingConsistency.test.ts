@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateMonthlySalesReport } from "@/lib/reportUtils";
 import type { IssuedDocument, Product, Sale, RetailStore } from "@/lib/store";
 import type { Expense } from "@/lib/types/expense";
-import { findManualSaleMatch, getSalesDocuments, saleLineAmount, getInvoicePaymentError, getTransactionPaymentSummary } from '@/lib/accountingConsistency';
+import { monthlyInvoicePayments, findManualSaleMatch, getSalesDocuments, saleLineAmount, getInvoicePaymentError, getTransactionPaymentSummary } from '@/lib/accountingConsistency';
 
 describe('accountingConsistency', () => {
     it('同じ日の同額売上が複数あれば取引IDを優先し、別取引や別区分は置き換えない', () => {
@@ -77,4 +77,16 @@ describe('accountingConsistency', () => {
         expect(getInvoicePaymentError(10000, [], -1)).not.toBeNull();
         expect(getInvoicePaymentError(10000, [], Number.NaN)).not.toBeNull();
     });
+});
+
+it("今月入金は発行済み請求書の当月有効入金のみを合算する", () => {
+    const invoice = { id: "a", type: "invoice", status: "issued", isTrashed: false } as const;
+    const payment = { invoiceId: "a", date: "2026-12-01", amount: 100 };
+    expect(monthlyInvoicePayments([
+        invoice, { ...invoice, id: "b", isTrashed: true }, { ...invoice, id: "c", status: "draft" },
+        { ...invoice, id: "d", type: "estimate" },
+    ], [
+        payment, { ...payment, amount: 50 }, { ...payment, date: "2026-11-30" },
+        { ...payment, isTrashed: true }, ...["b", "c", "d", "missing"].map(invoiceId => ({ ...payment, invoiceId })),
+    ], "2026-12")).toBe(150);
 });

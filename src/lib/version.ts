@@ -11,10 +11,11 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.35.0";
-export const RELEASE_DATE = "2026.12.04";
+export const CURRENT_VERSION = "v1.35.1";
+export const RELEASE_DATE = "2026.12.12";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    { name: "棚卸し・在庫取消と商品更新の整合性", description: "棚卸しの確定明細と在庫差異を同時に保存し、取消の二重反映と商品編集時の在庫上書きを防止。商品CSVの入力検証を改善。取引管理と帳票の今月入金を日本時間で統一。", status: "completed" },
     { name: "商品カタログの検索と五十音順表示", description: "商品によみがなを登録でき、商品管理と商品別レポートで規格・ブランド・JANを含めて検索できます。", status: "completed" },
     {
         name: "週報・日報サマリーと伝票の整合性",

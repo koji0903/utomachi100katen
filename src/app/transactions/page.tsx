@@ -1,5 +1,8 @@
 "use client";
 
+import { monthlyInvoicePayments } from "@/lib/accountingConsistency";
+import { japanDate } from "@/lib/businessDate";
+
 import { useState, useMemo } from "react";
 import { 
     Search, Filter, Eye, Plus, ChevronDown, ChevronUp, 
@@ -35,7 +38,7 @@ function StatusBadge({ status }: { status: Transaction['transactionStatus'] }) {
 }
 
 export default function TransactionsPage() {
-    const { isLoaded, transactions, invoicePayments } = useStore();
+    const { isLoaded, transactions, invoicePayments, issuedDocuments } = useStore();
     const [searchQuery, setSearchQuery] = useState("");
     const [sortDesc, setSortDesc] = useState(true);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -63,14 +66,13 @@ export default function TransactionsPage() {
     const dashboardMetrics = useMemo(() => {
         if (!isLoaded) return { ongoing: 0, unpaid: 0, totalBalance: 0, monthSales: 0, monthPaid: 0 };
         
-        const now = new Date();
-        const currentMonthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`; // e.g., "2026-03"
+        const currentMonthPrefix = japanDate().slice(0, 7);
 
         let ongoing = 0;
         let unpaid = 0;
         let totalBalance = 0;
         let monthSales = 0;
-        let monthPaid = 0;
+        const monthPaid = monthlyInvoicePayments(issuedDocuments, invoicePayments, currentMonthPrefix);
 
         transactions.forEach(t => {
             if (t.isTrashed) return;
@@ -94,15 +96,8 @@ export default function TransactionsPage() {
             }
         });
 
-        (invoicePayments || []).forEach(p => {
-            if (p.isTrashed) return;
-            if (p.date && p.date.startsWith(currentMonthPrefix)) {
-                monthPaid += p.amount || 0;
-            }
-        });
-
         return { ongoing, unpaid, totalBalance, monthSales, monthPaid };
-    }, [transactions, invoicePayments, isLoaded]);
+    }, [transactions, invoicePayments, issuedDocuments, isLoaded]);
 
     if (!isLoaded) return <div className="p-8 text-slate-500 animate-pulse">読み込み中...</div>;
 

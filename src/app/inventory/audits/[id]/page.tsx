@@ -1,4 +1,5 @@
 "use client";
+import { japanDate } from "@/lib/businessDate";
 
 import { useStore } from "@/lib/store";
 import {
@@ -44,7 +45,7 @@ export default function InventoryAuditDetailPage() {
             if (products.length === 0) return;
             initializedAuditIdRef.current = 'new';
             setIsNew(true);
-            const today = new Date().toISOString().split('T')[0];
+            const today = japanDate();
             const items: InventoryAuditItem[] = products
                 .filter(p => !p.isTrashed)
                 .map(p => ({
@@ -65,6 +66,10 @@ export default function InventoryAuditDetailPage() {
             } as InventoryAudit);
         } else {
             const found = inventoryAudits.find(a => a.id === targetId);
+            if (!found && initializedAuditIdRef.current !== targetId) {
+                setAudit(null);
+                setIsNew(false);
+            }
             if (found) {
                 if (initializedAuditIdRef.current !== targetId || found.status === 'completed') {
                     initializedAuditIdRef.current = targetId;
@@ -124,7 +129,7 @@ export default function InventoryAuditDetailPage() {
             }
         } catch (err) {
             console.error("Failed to save inventory audit:", err);
-            showNotification("保存に失敗しました", "error");
+            showNotification(err instanceof Error ? err.message : "保存に失敗しました", "error");
         } finally {
             setIsSaving(false);
         }
@@ -132,7 +137,7 @@ export default function InventoryAuditDetailPage() {
 
     const handleComplete = async () => {
         if (!audit || id === 'new' || isSaving) return;
-        if (!window.confirm("棚卸しを確定しますか？在庫数が実在庫数に更新され、履歴が記録されます。")) return;
+        if (!window.confirm("棚卸しを確定しますか？棚卸し開始時との差異が現在の在庫に加算され、履歴が記録されます。")) return;
 
         setIsSaving(true);
         try {
@@ -141,7 +146,7 @@ export default function InventoryAuditDetailPage() {
             router.push('/inventory/audits');
         } catch (err) {
             console.error("Failed to complete inventory audit:", err);
-            showNotification("保存に失敗しました", "error");
+            showNotification(err instanceof Error ? err.message : "保存に失敗しました", "error");
         } finally {
             setIsSaving(false);
         }

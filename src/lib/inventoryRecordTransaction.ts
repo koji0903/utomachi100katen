@@ -13,6 +13,18 @@ export function runInventoryRecordTransaction<T, Result>(
     });
 }
 
+export function cancelInventoryRecord<T extends { isTrashed?: boolean }, Result>(
+    ref: DocumentReference,
+    readRecord: (data: DocumentData, id: string) => T,
+    reverse: (transaction: Transaction, record: T) => Result,
+) {
+    return runInventoryRecordTransaction(ref, readRecord, (transaction, current) => {
+        if (current.isTrashed) return null;
+        transaction.update(ref, { isTrashed: true });
+        return reverse(transaction, current);
+    });
+}
+
 export async function readInvoicePaymentRecords(db: Firestore, invoiceId: string) {
     const snapshot = await getDocsFromServer(query(collection(db, 'invoice_payments'), where('invoiceId', '==', invoiceId)));
     return snapshot.docs.map(record => ({ ...record.data(), id: record.id }));

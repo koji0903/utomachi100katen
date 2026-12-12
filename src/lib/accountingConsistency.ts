@@ -85,3 +85,14 @@ export function resizeSaleLine(line: Sale["items"][number], quantity: number) {
         ...(line.quantity && line.mqAmount != null ? { mqAmount: scale(line.mqAmount) } : {}),
     };
 }
+
+export function monthlyInvoicePayments(
+    documents: Pick<IssuedDocument, "id" | "type" | "status" | "isTrashed">[],
+    payments: Array<PaymentLike & { invoiceId: string; date: string }>,
+    month: string,
+) {
+    const issued = new Set(documents.filter(d => !d.isTrashed && d.type === "invoice" && d.status === "issued").map(d => d.id));
+    return payments.reduce((sum, payment) =>
+        !payment.isTrashed && issued.has(payment.invoiceId) && payment.date?.startsWith(month)
+            ? sum + payment.amount : sum, 0);
+}

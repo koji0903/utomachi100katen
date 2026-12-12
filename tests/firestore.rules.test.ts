@@ -15,7 +15,7 @@ import {
     assertSucceeds,
 } from "@firebase/rules-unit-testing";
 import { collection, doc, getDoc, getDocs, increment, serverTimestamp, setDoc } from "firebase/firestore";
-import { writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "../src/lib/inventoryRecordTransaction";
+import { cancelInventoryRecord, writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "../src/lib/inventoryRecordTransaction";
 import { getInvoicePaymentError } from "../src/lib/accountingConsistency";
 import { diffInventoryEffects, getPurchaseInventoryEffects } from "../src/lib/inventoryConsistency";
 import * as fs from "node:fs";
@@ -135,4 +135,22 @@ describe("firestore.rules", () => {
         const auth = testEnv.authenticatedContext("user-001").firestore();
         await assertFails(setDoc(doc(auth, "unknown_collection/x"), { v: 1 }));
     });
+});
+
+it.each(["stock_conversions", "composite_productions"])("%s の同時取消で在庫が二重に戻らない", async collectionName => {
+    const first = testEnv.authenticatedContext("first").firestore();
+    const second = testEnv.authenticatedContext("second").firestore();
+    await setDoc(doc(first, "products/input"), { name: "原料", stock: 5 });
+    await setDoc(doc(first, "products/output"), { name: "製品", stock: 2 });
+    await setDoc(doc(first, collectionName, "entry"), { isTrashed: false, inputQty: 4, outputQty: 2 });
+    const cancel = (db: typeof first) => {
+        const ref = doc(db, collectionName, "entry");
+        return cancelInventoryRecord(ref, data => data as { isTrashed: boolean; inputQty: number; outputQty: number }, (tx, current) => {
+            tx.update(doc(db, "products/input"), { stock: increment(current.inputQty) });
+            tx.update(doc(db, "products/output"), { stock: increment(-current.outputQty) });
+        });
+    };
+    await Promise.all([cancel(first), cancel(second)]);
+    expect((await getDoc(doc(first, "products/input"))).data()?.stock).toBe(9);
+    expect((await getDoc(doc(first, "products/output"))).data()?.stock).toBe(0);
 });
