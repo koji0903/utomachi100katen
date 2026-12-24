@@ -11,10 +11,11 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.36.0";
-export const RELEASE_DATE = "2026.12.24";
+export const CURRENT_VERSION = "v1.37.0";
+export const RELEASE_DATE = "2026.12.25";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    { name: "在庫移動・変換履歴の時点在庫数表示", description: "商品ごとの「在庫移動・変換履歴」モーダルで、各入出庫の増減数とあわせてその時点での在庫数を表示します。在庫変換・商品制作の重複計上も防止しています。", status: "completed" },
     { name: "アプリ内の確認ダイアログ", description: "削除・取消・同期などの確認を専用ダイアログに統一。操作内容に応じたボタン名と色で表示し、初期選択はキャンセルです。", status: "completed" },
     { name: "日付の既定値と通知表示の改善", description: "日本時間の午前0〜9時でも入力画面の既定日が前日にならないよう統一。操作結果の通知を画面を止めないトースト表示へ変更し、エラーは長めに表示します。", status: "completed" },
     { name: "棚卸し・在庫取消と商品更新の整合性", description: "棚卸しの確定明細と在庫差異を同時に保存し、取消の二重反映と商品編集時の在庫上書きを防止。商品CSVの入力検証を改善。取引管理と帳票の今月入金を日本時間で統一。", status: "completed" },

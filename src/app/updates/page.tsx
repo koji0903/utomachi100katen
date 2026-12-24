@@ -110,11 +110,25 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.36.0 */}
+                    {/* v1.37.0 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">在庫移動・変換履歴の時点在庫数表示に対応</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>「在庫移動・変換履歴」モーダルで、各履歴の単独の入出庫数に加えて、その時点での在庫数を表示するように拡張。</li>
+                                <li>モーダルヘッダーに現在庫を表示し、最新の移動からさかのぼって推移を追いやすくしました。</li>
+                                <li>在庫移動履歴に記録済みの在庫変換・商品制作が二重に集計されないよう整合性を改善。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.36.0 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.36.0 - 2026.12.24</div>
                             <h3 className="font-bold text-slate-800 mb-2">確認ダイアログをアプリ内表示に刷新</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>削除・取消・確定・同期・ログアウトなどの確認を、ブラウザ標準からアプリ内ダイアログへ変更。</li>
