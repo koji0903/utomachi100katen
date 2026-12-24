@@ -25,6 +25,7 @@ import { syncWithSquare } from "@/lib/square-sync-client";
 import { resizeSaleLine, saleLineAmount, salesQuantities } from "@/lib/accountingConsistency";
 import { recordHref, getSalesTab } from "@/lib/navigation";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -71,7 +72,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
             return;
         }
 
-        if (!window.confirm(`${selectedStore.name} のSquareデータを同期しますか？\n(全期間の注文取込と在庫の書き込みを行います)`)) {
+        if (!await confirmDialog(`${selectedStore.name} のSquareデータを同期しますか？\n(全期間の注文取込と在庫の書き込みを行います)`, { confirmLabel: "同期する" })) {
             return;
         }
 
@@ -379,7 +380,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
 
     const handleSave = async () => {
         if (!selectedStoreIdRaw) return;
-        if (totals.totalQty === 0) { alert("売上個数を入力してください。"); return; }
+        if (totals.totalQty === 0) { showNotification("売上個数を入力してください。", "error"); return; }
         setIsSaving(true);
         try {
             const saleData = {
@@ -420,13 +421,13 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
             if (!editingSale) setSalesData({});
         } catch (error) {
             console.error("Save error:", error);
-            alert("保存に失敗しました。");
+            showNotification("保存に失敗しました。", "error");
         } finally { setIsSaving(false); }
     };
 
     const handleDelete = async () => {
         if (!editingSale) return;
-        if (!window.confirm("この売上データを削除してもよろしいですか？在庫数も自動的に差し戻されます。")) return;
+        if (!await confirmDialog("この売上データを削除してもよろしいですか？在庫数も自動的に差し戻されます。", { confirmLabel: "削除", tone: "danger" })) return;
 
         setIsSaving(true);
         try {
@@ -434,7 +435,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
             onClearEdit();
         } catch (error) {
             console.error("Delete error:", error);
-            alert("削除に失敗しました。");
+            showNotification("削除に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }
@@ -450,7 +451,7 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
             setNewSpotName("");
         } catch (error) {
             console.error("Spot creation error:", error);
-            alert("スポットの追加に失敗しました。");
+            showNotification("スポットの追加に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }
@@ -973,7 +974,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
             return;
         }
 
-        if (!window.confirm(`${store.name} のSquareデータを同期しますか？\n(全期間の注文取込と在庫の書き込みを行います)`)) {
+        if (!await confirmDialog(`${store.name} のSquareデータを同期しますか？\n(全期間の注文取込と在庫の書き込みを行います)`, { confirmLabel: "同期する" })) {
             return;
         }
 
@@ -1006,7 +1007,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         
         if (unlinkedSales.length === 0) {
             console.log("未連携の商品は現在見つかりませんでした。");
-            alert("未連携の商品は現在見つかりませんでした。再度「Square同期」をやり直してからお試しください。");
+            showNotification("未連携の商品は現在見つかりませんでした。再度「Square同期」をやり直してからお試しください。", "info");
             return;
         }
 
@@ -1032,7 +1033,7 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         console.table(report);
         console.log("--- 抽出完了 ---");
         console.log("上記カタログIDを、Firestoreのproductsコレクション内の商品データの squareVariantId フィールドに設定してください。");
-        alert("ブラウザのコンソール（F12）に診断レポートを出力しました。未連携商品のカタログIDを確認できます。");
+        showNotification("ブラウザのコンソール（F12）に診断レポートを出力しました。未連携商品のカタログIDを確認できます。", "info");
     };
 
 
@@ -1588,8 +1589,8 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
                                                             </button>
                                                             <button
                                                                 type="button"
-                                                                onClick={() => {
-                                                                    if (window.confirm("この売上データを完全に削除しますか？この操作は取り消せません。")) {
+                                                                onClick={async () => {
+                                                                    if (await confirmDialog("この売上データを完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
                                                                         permanentlyDeleteSale(sale.id);
                                                                     }
                                                                 }}

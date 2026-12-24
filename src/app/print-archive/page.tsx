@@ -7,6 +7,7 @@ import { PrintArchive } from "@/lib/types/printArchive";
 import { showNotification } from "@/lib/notifications";
 import { UploadModal } from "@/components/PrintArchive/UploadModal";
 import { ArchiveDetailModal } from "@/components/PrintArchive/ArchiveDetailModal";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 function PrintArchivePageContent() {
     const { isLoaded, printArchives, deletePrintArchive, logArchiveActivity, restorePrintArchive, permanentlyDeletePrintArchive } = useStore();
@@ -39,22 +40,22 @@ function PrintArchivePageContent() {
             return getTimestamp(b.updatedAt) - getTimestamp(a.updatedAt);
         });
 
-    const handleDelete = (id: string) => {
+    const handleDelete = async (id: string) => {
         if (showTrash) {
-            if (window.confirm("このアーカイブを完全に削除してもよろしいですか？この操作は取り消せません。")) {
+            if (await confirmDialog("このアーカイブを完全に削除してもよろしいですか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
                 permanentlyDeletePrintArchive(id);
                 showNotification("完全に削除しました。");
             }
         } else {
-            if (window.confirm("このアーカイブをゴミ箱に移動してもよろしいですか？")) {
+            if (await confirmDialog("このアーカイブをゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
                 deletePrintArchive(id);
                 showNotification("ゴミ箱に移動しました。");
             }
         }
     };
 
-    const handleRestore = (id: string) => {
-        if (window.confirm("このアーカイブを元に戻しますか？")) {
+    const handleRestore = async (id: string) => {
+        if (await confirmDialog("このアーカイブを元に戻しますか？", { confirmLabel: "復元する" })) {
             restorePrintArchive(id);
             showNotification("復元しました。");
         }

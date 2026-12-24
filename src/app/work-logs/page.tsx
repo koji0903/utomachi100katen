@@ -11,6 +11,8 @@ import {
 import { useStore, WorkLog } from "@/lib/store";
 import { NumberInput } from "@/components/NumberInput";
 import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function WorkLogsPage() {
     const { 
@@ -28,7 +30,7 @@ export default function WorkLogsPage() {
 
     // Form state
     const defaultForm = {
-        workDate: new Date().toISOString().split("T")[0],
+        workDate: japanDate(),
         workerName: "製造担当 A",
         workType: "製造" as WorkLog["workType"],
         workMinutes: 60,
@@ -128,7 +130,7 @@ export default function WorkLogsPage() {
     };
 
     const handleDelete = async (id: string) => {
-        if (confirm("この作業記録を削除してもよろしいですか？")) {
+        if (await confirmDialog("この作業記録を削除してもよろしいですか？", { confirmLabel: "削除", tone: "danger" })) {
             try {
                 await deleteWorkLog(id);
                 showNotification("作業記録を削除しました", "success");

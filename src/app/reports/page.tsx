@@ -16,10 +16,12 @@ import { uploadImageWithCompression, ensureProcessableImage, compressImage, uplo
 import { getHolidayName } from "@/lib/holidays";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => japanDate();
 
 // ─── weather helpers ──────────────────────────────────────────────────────────
 function WeatherIcon({ main, size = 5 }: { main?: string; size?: number }) {
@@ -1433,7 +1435,7 @@ function ReportCard({
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={e => { e.stopPropagation(); if (window.confirm("このデータを完全に削除しますか？この操作は取り消せません。")) onPermanentDelete(); }}
+                                    onClick={async e => { e.stopPropagation(); if (await confirmDialog("このデータを完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) onPermanentDelete(); }}
                                     className="flex items-center gap-1.5 text-xs font-bold text-red-600 hover:text-red-700 px-3 py-2 rounded-xl hover:bg-red-50 transition-colors"
                                 >
                                     <Trash2 className="w-3.5 h-3.5" /> 完全削除

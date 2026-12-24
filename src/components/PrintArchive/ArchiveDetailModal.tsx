@@ -5,6 +5,7 @@ import { X, FileText, Printer, Eye, MessageSquare, History, Calendar, User, Save
 import { useStore } from "@/lib/store";
 import { PrintArchive, PrintArchiveHistory, ArchiveCategory } from "@/lib/types/printArchive";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const CATEGORIES: ArchiveCategory[] = ['出荷伝票', '請求書', '領収書', '納品書', 'その他'];
 
@@ -362,8 +363,8 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                             <span>登録日: {new Date(archive.createdAt?.seconds ? archive.createdAt.seconds * 1000 : archive.createdAt).toLocaleDateString()}</span>
                             {!archive.isTrashed && (
                                 <button 
-                                    onClick={() => {
-                                        if (window.confirm("このアーカイブをゴミ箱に移動しますか？")) {
+                                    onClick={async () => {
+                                        if (await confirmDialog("このアーカイブをゴミ箱に移動しますか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
                                             deletePrintArchive(archive.id);
                                             onClose();
                                         }

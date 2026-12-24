@@ -10,6 +10,7 @@ import { SpotRecipientInput } from "@/components/SpotRecipientInput";
 import { InvoiceEditor } from "@/components/InvoiceEditor";
 import { NumberInput } from "@/components/NumberInput";
 import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -41,7 +42,7 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
     const [storeId, setStoreId] = useState(editingDoc?.storeId ?? "");
     const [supplierId, setSupplierId] = useState(editingDoc?.supplierId ?? "");
     const [spotRecipient, setSpotRecipient] = useState<SpotRecipient | null>(null);
-    const [period, setPeriod] = useState(editingDoc?.period ?? new Date().toISOString().slice(0, 7));
+    const [period, setPeriod] = useState(editingDoc?.period ?? japanDate().slice(0, 7));
     const [periodMode, setPeriodMode] = useState<"month" | "day">(editingDoc?.period.length === 10 ? "day" : "month");
     const [isSaving, setIsSaving] = useState(false);
     const [showPreview, setShowPreview] = useState(false);
@@ -278,7 +279,7 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
             }
         } catch (err) {
             console.error("Save failed:", err);
-            alert("保存に失敗しました。");
+            showNotification("保存に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }

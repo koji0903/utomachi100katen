@@ -6,6 +6,8 @@ import { useStore, CompositeProduction } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
 import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function CompositeProductionPage() {
     const { products, addCompositeProduction, deleteCompositeProduction, compositeProductions, addWorkLog, isLoaded } = useStore();
@@ -58,14 +60,14 @@ export default function CompositeProductionPage() {
         }
 
         if (productionQty > maxPossibleQty) {
-            if (!confirm(`構成商品の在庫が不足しています（最大制作可能数: ${maxPossibleQty}）。強行しますか？`)) {
+            if (!await confirmDialog(`構成商品の在庫が不足しています（最大制作可能数: ${maxPossibleQty}）。強行しますか？`, { confirmLabel: "強行する", tone: "danger" })) {
                 return;
             }
         }
 
         setIsSubmitting(true);
         try {
-            const today = new Date().toISOString().split("T")[0];
+            const today = japanDate();
             const productionComponents = selectedProduct.components!.map(comp => {
                 const compP = products.find(p => p.id === comp.productId);
                 return {
@@ -385,7 +387,7 @@ export default function CompositeProductionPage() {
                                             <button
                                                 type="button"
                                                 onClick={async () => {
-                                                    if (!window.confirm(`「${prod.productName} (+${prod.quantity})」の制作記録を取り消し、完成品・構成部材の在庫を元に戻しますか？`)) return;
+                                                    if (!await confirmDialog(`「${prod.productName} (+${prod.quantity})」の制作記録を取り消し、完成品・構成部材の在庫を元に戻しますか？`, { confirmLabel: "取り消す", tone: "danger" })) return;
                                                     try {
                                                         await deleteCompositeProduction(prod.id);
                                                         showNotification("制作記録を取り消し、在庫をロールバックしました。");

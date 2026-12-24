@@ -9,6 +9,7 @@ import { AIPromptDisplay } from "./AIPromptDisplay";
 import { generateStoryPrompt } from "@/lib/aiPromptUtils";
 import { X, Download, Printer, Loader2, Sparkles, FileText, Save } from "lucide-react";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 // ─── Brand token ─────────────────────────────────────────────────────────
 const BRAND = "#b27f79";
@@ -141,13 +142,13 @@ export function ProxyInvoicePreviewModal({
                     });
                 }
                 
-                alert("代行請求書を発行し、帳票アーカイブに保存しました。");
+                showNotification("代行請求書を発行し、帳票アーカイブに保存しました。", "success");
                 if (onSuccess) onSuccess();
                 onClose();
             }
         } catch (err: any) {
             console.error("Issue and Save failed:", err);
-            alert("発行処理に失敗しました: " + err.message);
+            showNotification("発行処理に失敗しました: " + err.message, "error");
         } finally {
             setIsGenerating(false);
         }

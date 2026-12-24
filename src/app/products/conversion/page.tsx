@@ -6,6 +6,8 @@ import { useStore } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
 import { NumberInput } from "@/components/NumberInput";
 import Link from "next/link";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function StockConversionPage() {
     const { products, addStockConversion, deleteStockConversion, stockConversions, addWorkLog, isLoaded } = useStore();
@@ -49,7 +51,7 @@ export default function StockConversionPage() {
 
         setIsSubmitting(true);
         try {
-            const today = new Date().toISOString().split("T")[0];
+            const today = japanDate();
             await addStockConversion({
                 date: today,
                 inputProductId,
@@ -355,7 +357,7 @@ export default function StockConversionPage() {
                                                 <button
                                                     type="button"
                                                     onClick={async () => {
-                                                        if (!window.confirm(`「${inputP?.name || "変換元"} (-${conv.inputQty}) → ${outputP?.name || "変換先"} (+${conv.outputQty})」の変換記録を取り消し、在庫を元に戻しますか？`)) return;
+                                                        if (!await confirmDialog(`「${inputP?.name || "変換元"} (-${conv.inputQty}) → ${outputP?.name || "変換先"} (+${conv.outputQty})」の変換記録を取り消し、在庫を元に戻しますか？`, { confirmLabel: "取り消す", tone: "danger" })) return;
                                                         try {
                                                             await deleteStockConversion(conv.id);
                                                             showNotification("在庫変換記録を取り消し、在庫をロールバックしました。");

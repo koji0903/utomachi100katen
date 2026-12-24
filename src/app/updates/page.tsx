@@ -110,11 +110,39 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.35.1 */}
+                    {/* v1.36.0 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">確認ダイアログをアプリ内表示に刷新</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>削除・取消・確定・同期・ログアウトなどの確認を、ブラウザ標準からアプリ内ダイアログへ変更。</li>
+                                <li>「完全に削除」「同期する」など操作内容が分かるボタン名にし、元に戻しにくい操作は赤色で表示。</li>
+                                <li>初期選択はキャンセル。Escキーで中止でき、ダブルクリックや画面移動で意図せず実行されないようにしました。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.35.2 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.35.2 - 2026.12.24</div>
+                            <h3 className="font-bold text-slate-800 mb-2">日付の既定値と通知表示の改善</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li>入金・取引・帳票・在庫移動・経費などの入力日の既定値を日本時間に統一し、午前0〜9時に前日の日付になる問題を修正。</li>
+                                <li>保存・発行・送信の結果を、操作を止めるブラウザ標準のアラートから画面右上の通知（トースト）表示へ変更。</li>
+                                <li>エラー通知は長め（8秒）に表示し、閉じる操作・スマホ表示・読み上げ対応を改善。連続通知で新しい通知が消える不具合も修正。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.35.1 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.35.1 - 2026.12.12</div>
                             <h3 className="font-bold text-slate-800 mb-2">棚卸し・在庫取消と商品更新の整合性</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>取引管理と帳票の「今月入金」を日本時間で統一し、下書きや削除済み請求書への入金を除外。</li>

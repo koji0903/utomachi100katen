@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 interface BankTransferModalProps {
     isOpen: boolean;
@@ -18,7 +19,7 @@ export const BankTransferModal: React.FC<BankTransferModalProps> = ({
 }) => {
     const { addExpense } = useStore();
     const [amount, setAmount] = useState<number>(0);
-    const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+    const [date, setDate] = useState(japanDate());
     const [memo, setMemo] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
 

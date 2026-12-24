@@ -21,6 +21,7 @@ import {
 import { useStore, Purchase } from "@/lib/store";
 import { downloadPdfFromElement } from "@/lib/pdfGenerator";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 interface FaxOrderModalProps {
     isOpen: boolean;
@@ -350,7 +351,7 @@ export function FaxOrderModal({ isOpen, onClose, initialPurchase }: FaxOrderModa
         if (!checked && savedPurchaseId) {
             const existing = purchases.find((p) => p.id === savedPurchaseId);
             if (existing && (existing.status === "received" || existing.status === "paid")) {
-                if (!window.confirm("入荷済みのチェックを外して「発注済」に戻しますか？反映された在庫数も差し戻されます。")) {
+                if (!await confirmDialog("入荷済みのチェックを外して「発注済」に戻しますか？反映された在庫数も差し戻されます。", { confirmLabel: "発注済に戻す", tone: "danger" })) {
                     return;
                 }
             }

@@ -13,6 +13,8 @@ import { calculateDaysRemaining, getStockoutStatus } from "@/lib/stockUtils";
 import { convertToCSV, parseCSV, productNumbers, downloadCSV } from "@/lib/csvUtils";
 import { useRef } from "react";
 import Link from "next/link";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function ProductsPage() {
   const { isLoaded, products, brands, suppliers, sales, addProduct, updateProduct, deleteProduct, restoreProduct, permanentlyDeleteProduct } = useStore();
@@ -140,7 +142,7 @@ export default function ProductsPage() {
     }));
 
     const csvContent = convertToCSV(exportData);
-    downloadCSV(csvContent, `products_${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadCSV(csvContent, `products_${japanDate()}.csv`);
     showNotification("商品をCSVで書き出しました。");
   };
 
@@ -218,8 +220,8 @@ export default function ProductsPage() {
     e.target.value = ""; // Reset input
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm("商品をゴミ箱に移動してもよろしいですか？関連するバリエーションも移動されます。")) {
+  const handleDelete = async (id: string) => {
+    if (await confirmDialog("商品をゴミ箱に移動してもよろしいですか？関連するバリエーションも移動されます。", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
       deleteProduct(id);
       showNotification("ゴミ箱に移動しました。");
     }
@@ -230,8 +232,8 @@ export default function ProductsPage() {
     showNotification("商品を復元しました。");
   };
 
-  const handlePermanentDelete = (id: string) => {
-    if (confirm("商品を完全に削除しますか？この操作は取り消せません。関連するバリエーションも完全に削除されます。")) {
+  const handlePermanentDelete = async (id: string) => {
+    if (await confirmDialog("商品を完全に削除しますか？この操作は取り消せません。関連するバリエーションも完全に削除されます。", { confirmLabel: "完全に削除", tone: "danger" })) {
       permanentlyDeleteProduct(id);
       showNotification("完全に削除しました。");
     }
@@ -328,7 +330,7 @@ export default function ProductsPage() {
           <div className="flex items-center gap-1.5 p-1 bg-slate-100/50 border border-slate-200 rounded-2xl">
             <button
               onClick={async () => {
-                if (!confirm("Amazonとの同期を開始しますか？")) return;
+                if (!await confirmDialog("Amazonとの同期を開始しますか？", { confirmLabel: "同期する" })) return;
                 try {
                   showNotification("Amazonと同期中...");
                   const res = await apiFetch("/api/amazon/sync", { method: "POST" });

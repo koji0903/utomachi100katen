@@ -7,6 +7,7 @@ import {
 import { useStore } from "@/lib/store";
 import { PaymentMethod, ExpenseType } from "@/lib/types/expense";
 import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 interface PettyCashReplenishModalProps {
     isOpen: boolean;
@@ -19,7 +20,7 @@ export const PettyCashReplenishModal: React.FC<PettyCashReplenishModalProps> = (
 }) => {
     const { addExpense } = useStore();
     const [amount, setAmount] = useState<number>(10000); // 1万円をデフォルト
-    const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+    const [date, setDate] = useState(japanDate());
     const [memo, setMemo] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
 

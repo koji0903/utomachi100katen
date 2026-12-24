@@ -8,6 +8,7 @@ import { WeatherHistoryModal } from "@/components/WeatherHistoryModal";
 import { StoreInventoryModal } from "@/components/StoreInventoryModal";
 import { showNotification } from "@/lib/notifications";
 import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -395,8 +396,8 @@ export default function RetailStoresPage() {
 
     const handleEdit = (store: RetailStore) => { setEditingStore(store); setIsModalOpen(true); };
     const handleCreate = () => { setEditingStore(null); setIsModalOpen(true); };
-    const handleDelete = (id: string) => {
-        if (window.confirm("この店舗・事業者をゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("この店舗・事業者をゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deleteRetailStore(id);
             showNotification("ゴミ箱に移動しました。");
         }
@@ -407,8 +408,8 @@ export default function RetailStoresPage() {
         showNotification("店舗・事業者を復元しました。");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("この店舗・事業者を完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("この店舗・事業者を完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeleteRetailStore(id);
             showNotification("完全に削除しました。");
         }

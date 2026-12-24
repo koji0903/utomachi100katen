@@ -6,6 +6,7 @@ import { Package, LayoutDashboard, ShoppingCart, Users, Settings, Tag, LogOut, S
 import { auth } from "@/lib/firebase";
 import { useAuth } from "@/lib/authContext";
 import { CURRENT_VERSION } from "@/lib/version";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 interface SidebarProps {
   isOpen?: boolean;
@@ -72,7 +73,7 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
   const { logout } = useAuth();
 
   const handleLogout = async () => {
-    if (window.confirm("ログアウトしてもよろしいですか？")) {
+    if (await confirmDialog("ログアウトしてもよろしいですか？", { confirmLabel: "ログアウト" })) {
       try {
         await logout();
         router.replace("/login");

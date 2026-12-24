@@ -12,6 +12,7 @@ import {
     ArrowDownRight,
     Search
 } from "lucide-react";
+import { japanDate } from "@/lib/businessDate";
 
 interface StoreInventoryModalProps {
     isOpen: boolean;
@@ -259,7 +260,7 @@ function AdjustmentForm({ target, storeId, onComplete }: { target: { productId: 
                 qty,
                 finalReason,
                 undefined,
-                new Date().toISOString().split('T')[0],
+                japanDate(),
                 inputType === 'absolute',
                 remarks.trim() || "店舗管理画面からの在庫調整"
             );
