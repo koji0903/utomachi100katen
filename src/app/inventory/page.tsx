@@ -36,6 +36,7 @@ import { recordHref } from "@/lib/navigation";
 import { NumberInput } from "@/components/NumberInput";
 import { japanDate } from "@/lib/businessDate";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { buildProductStockHistory, type ProductStockHistoryItem } from "@/lib/productStockHistory";
 
 export default function InventoryPage() {
     const { products, stockMovements, suppliers, storeStocks, retailStores, loadingProducts, updateStoreStock, mutateSales, mutateProducts, mutateStockMovements, sales } = useStore();
@@ -903,82 +904,17 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
 function ProductHistoryModal({ productId, onClose }: { productId: string; onClose: () => void }) {
     const { products, stockMovements, stockConversions, compositeProductions, issuedDocuments, dailyReports, purchases, sales, inventoryAudits } = useStore();
     const product = products.find(p => p.id === productId);
+    const currentStock = product?.stock || 0;
 
     const history = useMemo(() => {
-        const items: any[] = [];
-
-        // 1. Stock Movements
-        stockMovements
-            .filter(m => !m.isTrashed && m.productId === productId)
-            .forEach(m => {
-                items.push({
-                    id: m.id,
-                    date: m.date,
-                    createdAt: m.createdAt,
-                    type: m.type,
-                    quantity: m.quantity,
-                    reason: m.reason,
-                    remarks: m.remarks,
-                    referenceId: m.referenceId,
-                    source: 'movement'
-                });
-            });
-
-        // 2. Stock Conversions
-        stockConversions
-            .filter(c => !(c as any).isTrashed && (c.inputProductId === productId || c.outputProductId === productId))
-            .forEach(c => {
-                const isInput = c.inputProductId === productId;
-                items.push({
-                    id: c.id,
-                    date: c.date,
-                    createdAt: c.createdAt,
-                    type: isInput ? 'out' : 'in',
-                    quantity: isInput ? c.inputQty : c.outputQty,
-                    reason: 'conversion',
-                    remarks: c.notes,
-                    referenceId: c.id,
-                    source: 'conversion',
-                    details: isInput 
-                        ? { peerId: c.outputProductId, peerQty: c.outputQty, isTo: true }
-                        : { peerId: c.inputProductId, peerQty: c.inputQty, isTo: false }
-                });
-            });
-
-        // 3. Composite Productions
-        compositeProductions
-            .filter(p => !p.isTrashed && (p.productId === productId || p.components.some(c => c.productId === productId)))
-            .forEach(p => {
-                const isMain = p.productId === productId;
-                const component = p.components.find(c => c.productId === productId);
-                items.push({
-                    id: p.id,
-                    date: p.date,
-                    createdAt: p.createdAt,
-                    type: isMain ? 'in' : 'out',
-                    quantity: isMain ? p.quantity : (component?.quantity || 0),
-                    reason: 'production',
-                    remarks: p.notes,
-                    referenceId: p.id,
-                    source: 'production'
-                });
-            });
-
-        // Sort by date (desc)
-        return items.sort((a, b) => {
-            const getVal = (item: any) => {
-                if (item.createdAt?.seconds) return item.createdAt.seconds * 1000;
-                if (item.createdAt) return new Date(item.createdAt).getTime();
-                if (item.date) return new Date(item.date).getTime();
-                return 0;
-            };
-            const valA = getVal(a);
-            const valB = getVal(b);
-            if (valA !== valB) return valB - valA;
-            // Fallback to id if dates are identical
-            return (b.id || "").localeCompare(a.id || "");
+        return buildProductStockHistory({
+            productId,
+            currentStock,
+            stockMovements,
+            stockConversions,
+            compositeProductions,
         });
-    }, [productId, stockMovements, stockConversions, compositeProductions]);
+    }, [productId, currentStock, stockMovements, stockConversions, compositeProductions]);
 
     const getReasonLabel = (reason: string) => {
         switch (reason) {
@@ -997,7 +933,7 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
         }
     };
 
-    const getLinkUrl = (item: any) => {
+    const getLinkUrl = (item: ProductStockHistoryItem) => {
         if (!item.referenceId) {
             if (item.source === 'conversion') return '/products/conversion';
             if (item.source === 'production') return '/products/composite-production';
@@ -1033,15 +969,20 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
     return (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[85vh]">
-                <div className="p-6 bg-slate-900 text-white flex items-center justify-between shrink-0">
-                    <div>
+                <div className="p-6 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
+                    <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                            <History className="w-5 h-5 text-slate-400" />
+                            <History className="w-5 h-5 text-slate-400 shrink-0" />
                             <h3 className="text-xl font-black">在庫移動・変換履歴</h3>
                         </div>
-                        <p className="text-slate-400 text-sm font-bold mt-0.5">{product.name} {product.variantName}</p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-0.5">
+                            <p className="text-slate-400 text-sm font-bold truncate">{product.name} {product.variantName}</p>
+                            <span className="text-xs font-black px-2 py-0.5 rounded-md bg-white/10 text-slate-200 tabular-nums shrink-0">
+                                現在庫 {currentStock.toLocaleString()}
+                            </span>
+                        </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl transition-colors">
+                    <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl transition-colors shrink-0">
                         <X className="w-6 h-6" />
                     </button>
                 </div>
@@ -1054,7 +995,7 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
                     ) : (
                         <div className="space-y-4">
                             {history.map((item, idx) => {
-                                const peerProduct = item.details ? products.find(p => p.id === item.details.peerId) : null;
+                                const peerProduct = item.details ? products.find(p => p.id === item.details?.peerId) : null;
                                 return (
                                     <div key={`${item.id}-${idx}`} className="group relative pl-6 pb-2 border-l-2 border-slate-100 last:border-0 last:pb-0">
                                         <div className="absolute left-[-9px] top-0 w-4 h-4 rounded-full bg-white border-2 border-slate-200 group-hover:border-[#1e3a8a] transition-colors" />
@@ -1112,14 +1053,18 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
                                                 )}
                                             </div>
 
-                                            <div className="text-right">
-                                                <div className={`text-lg font-black flex items-center justify-end ${
-                                                    item.type === 'in' ? 'text-blue-600' : 
-                                                    item.type === 'out' ? 'text-orange-600' : 
+                                            <div className="text-right shrink-0">
+                                                <div className={`text-lg font-black leading-tight flex items-center justify-end tabular-nums ${
+                                                    item.delta > 0 ? 'text-blue-600' :
+                                                    item.delta < 0 ? 'text-orange-600' :
                                                     'text-slate-900'
                                                 }`}>
-                                                    {item.type === 'in' ? '+' : item.type === 'out' ? '-' : ''}
-                                                    {item.quantity}
+                                                    {item.delta > 0 ? `+${item.delta.toLocaleString()}` : item.delta.toLocaleString()}
+                                                </div>
+                                                <div className={`text-xs font-bold mt-0.5 tabular-nums ${
+                                                    item.stockAfter < 0 ? 'text-red-600' : 'text-slate-500'
+                                                }`}>
+                                                    在庫 {item.stockAfter.toLocaleString()}
                                                 </div>
                                             </div>
                                         </div>
