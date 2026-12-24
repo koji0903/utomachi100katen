@@ -13,6 +13,7 @@ import { POP_STYLES, POPStyle } from "@/lib/popStyles";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 type CopyMode = "marketplace" | "story" | "social" | "pop" | "video";
 
@@ -287,7 +288,7 @@ export function BrandingHub({ isOpen, onClose, product }: BrandingHubProps) {
             setTimeout(() => setSaveSuccess(false), 2500);
         } catch (error: any) {
             console.error("Failed to save branding info:", error);
-            alert("保存に失敗しました。\n詳細: " + (error.message || "不明なエラー"));
+            showNotification("保存に失敗しました。\n詳細: " + (error.message || "不明なエラー"), "error");
         } finally {
             setIsSaving(false);
         }
@@ -311,7 +312,7 @@ export function BrandingHub({ isOpen, onClose, product }: BrandingHubProps) {
             pdf.save(`POP_${product.name}_${activePopStyle.id}.pdf`);
         } catch (e) {
             console.error(e);
-            alert("PDFの書き出しに失敗しました。");
+            showNotification("PDFの書き出しに失敗しました。", "error");
         } finally {
             setIsExporting(false);
         }

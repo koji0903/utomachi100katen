@@ -6,6 +6,7 @@ import { useStore, Brand } from "@/lib/store";
 import { AIPromptDisplay } from "./AIPromptDisplay";
 import { generateCopyPrompt } from "@/lib/aiPromptUtils";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 type BrandCopyMode = "manifesto" | "social" | "press";
 
@@ -108,7 +109,7 @@ export function BrandBrandingHub({ isOpen, onClose, brand }: BrandBrandingHubPro
             setSaveSuccess(true);
             setTimeout(() => setSaveSuccess(false), 2500);
         } catch (_e) {
-            alert("保存に失敗しました。");
+            showNotification("保存に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }

@@ -18,6 +18,8 @@ import { ExpenseEditModal } from "@/components/Expenses/ExpenseEditModal";
 import { PettyCashReplenishModal } from "@/components/Expenses/PettyCashReplenishModal";
 import { BankTransferModal } from "@/components/Expenses/BankTransferModal";
 import { FilePreviewModal } from "@/components/Expenses/FilePreviewModal";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const CATEGORY_COLORS: Record<ExpenseCategory, string> = {
     '地代家賃': 'text-blue-600 bg-blue-50 border-blue-100',
@@ -48,7 +50,7 @@ function ExpensePageContent() {
     const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
     const [filterCategory, setFilterCategory] = useState<ExpenseCategory | 'すべて'>('すべて');
     const [filterPaymentMethod, setFilterPaymentMethod] = useState<PaymentMethod | 'すべて'>('すべて');
-    const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7)); // YYYY-MM
+    const [period, setPeriod] = useState(japanDate().slice(0, 7)); // YYYY-MM
 
     const [previewFile, setPreviewFile] = useState<{ url: string; name: string } | null>(null);
 
@@ -391,8 +393,8 @@ function ExpensePageContent() {
                                                 <Edit2 className="w-4 h-4" />
                                             </button>
                                             <button 
-                                                onClick={() => {
-                                                    if (window.confirm("この支出記録を削除しますか？")) {
+                                                onClick={async () => {
+                                                    if (await confirmDialog("この支出記録を削除しますか？", { confirmLabel: "削除", tone: "danger" })) {
                                                         deleteExpense(expense.id);
                                                     }
                                                 }}

@@ -9,6 +9,7 @@ import {
 import { useStore, SpotRecipient } from "@/lib/store";
 import { SpotRecipientModal } from "@/components/SpotRecipientModal";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#1e3a8a";
 const BRAND_LIGHT = "#eff6ff";
@@ -54,8 +55,8 @@ export default function SpotRecipientsPage() {
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm("この宛先をゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("この宛先をゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deleteSpotRecipient(id);
             showNotification("ゴミ箱に移動しました");
         }
@@ -66,16 +67,16 @@ export default function SpotRecipientsPage() {
         showNotification("宛先を復元しました");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("この宛先を完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("この宛先を完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeleteSpotRecipient(id);
             showNotification("完全に削除しました");
         }
     };
 
     const handleClearAll = async () => {
-        if (window.confirm("すべてのスポット宛先データを完全に削除しますか？\nこの操作は取り消せません。")) {
-            if (window.confirm("本当によろしいですか？")) {
+        if (await confirmDialog("すべてのスポット宛先データを完全に削除しますか？\nこの操作は取り消せません。", { confirmLabel: "すべて削除", tone: "danger" })) {
+            if (await confirmDialog("本当によろしいですか？", { confirmLabel: "完全に削除", tone: "danger" })) {
                 await permanentlyDeleteAllSpotRecipients();
                 showNotification("すべてのデータを削除しました");
             }

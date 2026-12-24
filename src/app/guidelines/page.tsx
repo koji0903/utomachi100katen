@@ -7,6 +7,7 @@ import { BookOpen, Plus, Edit2, Trash2, ArrowRightCircle, ExternalLink, Sparkles
 import { useStore, BusinessManual } from "@/lib/store";
 import { GuidelineEditorModal } from "@/components/GuidelineEditorModal";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function GuidelinesPage() {
     return <Suspense fallback={<div className="p-8">読み込み中...</div>}><GuidelinesPageContent /></Suspense>;
@@ -137,7 +138,7 @@ function GuidelinesPageContent() {
     }
 
     const handleDelete = async (id: string, title: string) => {
-        if (window.confirm(`「${title}」を削除してもよろしいですか？`)) {
+        if (await confirmDialog(`「${title}」を削除してもよろしいですか？`, { confirmLabel: "削除", tone: "danger" })) {
             await deleteBusinessManual(id);
             showNotification("削除しました");
             if (selectedId === id) setSelectedId(null);

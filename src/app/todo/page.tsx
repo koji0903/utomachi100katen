@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useStore, BusinessChallenge } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const CATEGORIES = {
     system: { label: "システム課題", icon: Smartphone, color: "text-blue-600", bg: "bg-blue-50" },
@@ -335,8 +336,8 @@ function TodoPageContent() {
         }
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm("この課題をゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("この課題をゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deleteChallenge(id);
             showNotification("ゴミ箱に移動しました。");
         }
@@ -347,8 +348,8 @@ function TodoPageContent() {
         showNotification("課題を復元しました。");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("この課題を完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("この課題を完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeleteChallenge(id);
             showNotification("完全に削除しました。");
         }
@@ -682,8 +683,8 @@ function TodoPageContent() {
                                                                 </button>
                                                                 <button
                                                                     type="button"
-                                                                    onClick={() => {
-                                                                        if (window.confirm("このコメントを削除しますか？")) {
+                                                                    onClick={async () => {
+                                                                        if (await confirmDialog("このコメントを削除しますか？", { confirmLabel: "削除", tone: "danger" })) {
                                                                             deleteChallengeComment(currentChallenge.id, comment.id);
                                                                         }
                                                                     }}

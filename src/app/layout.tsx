@@ -4,6 +4,7 @@ import "./globals.css";
 import { AuthProvider } from "@/lib/authContext";
 import AppLayout from "@/components/AppLayout";
 import { NotificationContainer } from "@/components/NotificationContainer";
+import { ConfirmDialogContainer } from "@/components/ConfirmDialogContainer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
 const notoSansJP = Noto_Sans_JP({
@@ -85,6 +86,7 @@ export default function RootLayout({
         <ErrorBoundary>
           <AuthProvider>
             <NotificationContainer />
+            <ConfirmDialogContainer />
             <AppLayout>
               {children}
             </AppLayout>

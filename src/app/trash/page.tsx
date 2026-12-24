@@ -3,6 +3,7 @@
 import { showNotification } from "@/lib/notifications";
 import { useStore } from "@/lib/store";
 import { Trash2, RotateCcw, Trash, AlertCircle } from "lucide-react";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function TrashPage() {
     const { trash, restoreFromTrash, permanentlyDeleteFromTrash, isLoaded } = useStore();
@@ -98,7 +99,7 @@ export default function TrashPage() {
                             <div className="flex items-center gap-3 pt-6 md:pt-0 border-t md:border-t-0 border-slate-50">
                                 <button
                                     onClick={async () => {
-                                        if (confirm("このアイテムを復元しますか？")) {
+                                        if (await confirmDialog("このアイテムを復元しますか？", { confirmLabel: "復元する" })) {
                                             try {
                                                 await restoreFromTrash(item.id);
                                             } catch (error) {
@@ -112,8 +113,8 @@ export default function TrashPage() {
                                     <span>復元</span>
                                 </button>
                                 <button
-                                    onClick={() => {
-                                        if (confirm("このアイテムを完全に削除しますか？\nこの操作は取り消せません。")) {
+                                    onClick={async () => {
+                                        if (await confirmDialog("このアイテムを完全に削除しますか？\nこの操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
                                             permanentlyDeleteFromTrash(item.id);
                                         }
                                     }}

@@ -18,6 +18,7 @@ import { ensureProcessableImage } from "@/lib/imageUpload";
 import { scanReceipt, loadOpenCV } from "@/lib/imageScanner";
 import imageCompression from "browser-image-compression";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { japanDate } from "@/lib/businessDate";
 
 interface ExpenseUploadModalProps {
     isOpen: boolean;
@@ -383,7 +384,7 @@ export function ExpenseUploadModal({ isOpen, onClose }: ExpenseUploadModalProps)
                                         onClick={() => {
                                             setActiveTab('form');
                                             // Set some defaults if needed
-                                            if (!date) setDate(new Date().toISOString().slice(0, 10));
+                                            if (!date) setDate(japanDate());
                                         }}
                                         className="h-20 flex items-center justify-center border-2 border-slate-100 border-dashed rounded-2xl bg-white hover:bg-slate-50 hover:border-slate-300 transition-all cursor-pointer group gap-4 px-8"
                                     >

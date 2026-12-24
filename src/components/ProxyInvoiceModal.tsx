@@ -5,10 +5,12 @@ import { Plus, X, Users } from "lucide-react";
 import { useStore, InvoiceItem, InvoiceAdjustment, IssuedDocument } from "@/lib/store";
 import { ProxyInvoicePreviewModal } from "./ProxyInvoicePreviewModal";
 import { InvoiceEditor } from "@/components/InvoiceEditor";
+import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
-const today = () => new Date().toISOString().split("T")[0];
+const today = () => japanDate();
 const year = new Date().getFullYear().toString();
 
 interface ProxyInvoiceModalProps {
@@ -81,7 +83,7 @@ export function ProxyInvoiceModal({ onClose, editingDoc }: ProxyInvoiceModalProp
             }
         } catch (err) {
             console.error("Save failed:", err);
-            alert("保存に失敗しました。");
+            showNotification("保存に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }

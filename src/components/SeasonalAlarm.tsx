@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import { getUpcomingEvents, type Holiday } from "@/lib/holidays";
 import { useStore, type PromotionTask, type PromotionEvent } from "@/lib/store";
+import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 interface AlertItem {
     id: string;
@@ -54,7 +57,7 @@ function EventEditModal({
     onDelete?: (id: string) => void
 }) {
     const [name, setName] = useState(event.name || "");
-    const [date, setDate] = useState(event.date || new Date().toISOString().split('T')[0]);
+    const [date, setDate] = useState(event.date || japanDate());
     const [description, setDescription] = useState(event.description || "");
 
     const isSystem = event.type === 'system';
@@ -110,8 +113,8 @@ function EventEditModal({
                     {onDelete && (event.id || isSystem) && (
                         <button 
                             type="button"
-                            onClick={() => {
-                                if (window.confirm("この行事アラートを削除しますか？")) {
+                            onClick={async () => {
+                                if (await confirmDialog("この行事アラートを削除しますか？", { confirmLabel: "削除", tone: "danger" })) {
                                     const id = event.id || (isSystem ? `${date}_${name}` : "");
                                     if (id) onDelete(id);
                                 }
@@ -295,7 +298,7 @@ export function SeasonalAlarm() {
             setEditingEvent(null);
         } catch (error) {
             console.error("行事の保存に失敗しました:", error);
-            alert("データの保存に失敗しました。もう一度お試しください。");
+            showNotification("データの保存に失敗しました。もう一度お試しください。", "error");
         }
     };
 
@@ -319,12 +322,12 @@ export function SeasonalAlarm() {
             setEditingEvent(null);
         } catch (error) {
             console.error("行事の削除に失敗しました:", error);
-            alert("データの削除に失敗しました。もう一度お試しください。");
+            showNotification("データの削除に失敗しました。もう一度お試しください。", "error");
         }
     };
 
     const handleDeleteAlert = async (alertItem: AlertItem) => {
-        if (!window.confirm(`「${alertItem.title}」の販促準備アラートを削除しますか？\n（ダッシュボードに表示されなくなります）`)) return;
+        if (!await confirmDialog(`「${alertItem.title}」の販促準備アラートを削除しますか？\n（ダッシュボードに表示されなくなります）`, { confirmLabel: "削除", tone: "danger" })) return;
         try {
             if (alertItem.type === 'custom') {
                 await deletePromotionEvent(alertItem.id);
@@ -339,7 +342,7 @@ export function SeasonalAlarm() {
             }
         } catch (error) {
             console.error("販促アラートの削除に失敗しました:", error);
-            alert("データの削除に失敗しました。もう一度お試しください。");
+            showNotification("データの削除に失敗しました。もう一度お試しください。", "error");
         }
     };
 

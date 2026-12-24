@@ -6,6 +6,7 @@ import { useStore, Brand } from "@/lib/store";
 import { BrandModal } from "@/components/BrandModal";
 import { BrandBrandingHub } from "@/components/BrandBrandingHub";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function BrandsPage() {
     const { isLoaded, brands, products, deleteBrand, restoreBrand, permanentlyDeleteBrand } = useStore();
@@ -78,8 +79,8 @@ export default function BrandsPage() {
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm("このブランドをゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("このブランドをゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deleteBrand(id);
             showNotification("ゴミ箱に移動しました。");
         }
@@ -90,8 +91,8 @@ export default function BrandsPage() {
         showNotification("ブランドを復元しました。");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("このブランドを完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("このブランドを完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeleteBrand(id);
             showNotification("完全に削除しました。");
         }

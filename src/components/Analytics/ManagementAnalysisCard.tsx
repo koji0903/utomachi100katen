@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Sparkles, Brain, Loader2, RefreshCw, ChevronRight, Presentation, Award, TrendingUp } from "lucide-react";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 interface ManagementAnalysisCardProps {
     period: string;
@@ -87,7 +88,7 @@ export function ManagementAnalysisCard({
             }
         } catch (error) {
             if (error instanceof DemoModeError) {
-                alert(error.message);
+                showNotification(error.message, "error");
             } else {
                 console.error("Management report generation failed:", error);
             }

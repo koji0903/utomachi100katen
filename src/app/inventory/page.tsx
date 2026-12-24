@@ -34,6 +34,8 @@ import {
 import Link from "next/link";
 import { recordHref } from "@/lib/navigation";
 import { NumberInput } from "@/components/NumberInput";
+import { japanDate } from "@/lib/businessDate";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function InventoryPage() {
     const { products, stockMovements, suppliers, storeStocks, retailStores, loadingProducts, updateStoreStock, mutateSales, mutateProducts, mutateStockMovements, sales } = useStore();
@@ -131,7 +133,7 @@ export default function InventoryPage() {
         let targetStore = squareStores.find(s => s.id === selectedStoreId);
         if (!targetStore) targetStore = squareStores[0];
 
-        if (!window.confirm(`${targetStore.name} のSquareデータを同期しますか？\n(直近1週間の注文取込と在庫の書き込みを行います)`)) {
+        if (!await confirmDialog(`${targetStore.name} のSquareデータを同期しますか？\n(直近1週間の注文取込と在庫の書き込みを行います)`, { confirmLabel: "同期する" })) {
             return;
         }
 
@@ -377,7 +379,7 @@ export default function InventoryPage() {
                     <div>
                         <p className="text-sm font-bold text-slate-400 uppercase tracking-wider">本日の在庫移動</p>
                         <p className="text-3xl font-black text-slate-900 leading-none mt-1">
-                            {stockMovements.filter(m => m.date === new Date().toISOString().split('T')[0]).length}
+                            {stockMovements.filter(m => m.date === japanDate()).length}
                             <span className="text-lg ml-1 font-bold text-slate-400">件</span>
                         </p>
                     </div>
@@ -789,7 +791,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
         setIsSubmitting(true);
         try {
             const finalReason = inputType === 'absolute' ? 'audit' : reason;
-            await updateStoreStock(target.storeId, target.productId, qty, finalReason, undefined, new Date().toISOString().split('T')[0], inputType === 'absolute', remarks);
+            await updateStoreStock(target.storeId, target.productId, qty, finalReason, undefined, japanDate(), inputType === 'absolute', remarks);
             onClose();
         } catch (error) {
             console.error(error);

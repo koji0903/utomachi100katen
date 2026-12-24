@@ -7,6 +7,7 @@ import { formatDateYmd } from "@/lib/salesCockpitUtils";
 import { generateMonthlySalesReport, MonthlySalesReportData } from "@/lib/reportUtils";
 import { downloadPdfFromElement, getPdfBase64FromElement } from "@/lib/pdfGenerator";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 export function MonthlySalesReport() {
     const { products, retailStores, unifiedSales, spotRecipients, expenses, isLoaded } = useStore();
@@ -65,16 +66,16 @@ export function MonthlySalesReport() {
             });
             const result = await response.json();
             if (result.success) {
-                alert("レポートをメールで送信しました。");
+                showNotification("レポートをメールで送信しました。", "success");
             } else {
                 throw new Error(result.error || "送信に失敗しました");
             }
         } catch (error) {
             if (error instanceof DemoModeError) {
-                alert(error.message);
+                showNotification(error.message, "error");
             } else {
                 console.error("Email share error:", error);
-                alert(`メール送信に失敗しました`);
+                showNotification(`メール送信に失敗しました`, "error");
             }
         } finally {
             setIsSendingEmail(false);

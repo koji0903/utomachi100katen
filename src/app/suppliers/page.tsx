@@ -5,6 +5,7 @@ import { Plus, Edit2, Trash2, Search, Users, Building2, Wheat, ArrowUpDown, Chev
 import { useStore, Supplier } from "@/lib/store";
 import { SupplierModal } from "@/components/SupplierModal";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function SuppliersPage() {
     const { isLoaded, suppliers, products, deleteSupplier, restoreSupplier, permanentlyDeleteSupplier } = useStore();
@@ -83,8 +84,8 @@ export default function SuppliersPage() {
         setIsModalOpen(true);
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm("この仕入先をゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("この仕入先をゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deleteSupplier(id);
             showNotification("ゴミ箱に移動しました。");
         }
@@ -95,8 +96,8 @@ export default function SuppliersPage() {
         showNotification("仕入先を復元しました。");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("この仕入先を完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("この仕入先を完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeleteSupplier(id);
             showNotification("完全に削除しました。");
         }

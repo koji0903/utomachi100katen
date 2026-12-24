@@ -23,6 +23,7 @@ import {
 import { useStore } from "@/lib/store";
 import { syncWithSquare } from "@/lib/square-sync-client";
 import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -235,7 +236,7 @@ export function SalesAnalysisTab() {
             return;
         }
 
-        if (!window.confirm(`${store.name} のSquareデータを同期しますか？\n(直近24時間の注文取込と在庫の書き込みを行います)`)) {
+        if (!await confirmDialog(`${store.name} のSquareデータを同期しますか？\n(直近24時間の注文取込と在庫の書き込みを行います)`, { confirmLabel: "同期する" })) {
             return;
         }
 

@@ -10,6 +10,7 @@ import { AIPromptDisplay } from "./AIPromptDisplay";
 import { generateCopyPrompt, generateStoryPrompt } from "@/lib/aiPromptUtils";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
 import { fillMissingStorePrices, recalculateStorePrices } from "@/lib/productPricing";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 interface ProductModalProps {
     isOpen: boolean;
@@ -254,7 +255,7 @@ JANコード: ${formData.janCode || "なし"}
 
     const handleGenerateMarketing = async (mode: 'social' | 'image-prompt') => {
         if (!formData.name || !formData.brandId) {
-            alert("「商品名」と「ブランド」を先に入力してください。");
+            showNotification("「商品名」と「ブランド」を先に入力してください。", "error");
             return;
         }
 
@@ -352,7 +353,7 @@ JANコード: ${formData.janCode || "なし"}
 
     const handleGenerateStory = async () => {
         if (!formData.name || !formData.brandId) {
-            alert("「商品名」と「ブランド」を先に入力してください。");
+            showNotification("「商品名」と「ブランド」を先に入力してください。", "error");
             return;
         }
 
@@ -383,25 +384,25 @@ JANコード: ${formData.janCode || "なし"}
             }
         } catch (error) {
             if (error instanceof DemoModeError) {
-                alert(error.message);
+                showNotification(error.message, "error");
             } else {
                 console.error("Story generation error:", error);
-                alert("ストーリーの生成に失敗しました。");
+                showNotification("ストーリーの生成に失敗しました。", "error");
             }
         } finally {
             setIsGeneratingStory(false);
         }
     };
 
-    const handleApplyBrandBranding = () => {
+    const handleApplyBrandBranding = async () => {
         const brand = brands.find(b => b.id === formData.brandId);
 
         if (!brand) {
-            alert("ブランドが選択されていないか、データが見つかりません。");
+            showNotification("ブランドが選択されていないか、データが見つかりません。", "error");
             return;
         }
 
-        if (window.confirm("ブランドのコンセプトとストーリーをこの商品に反映させますか？（現在入力されている内容は上書きされます）")) {
+        if (await confirmDialog("ブランドのコンセプトとストーリーをこの商品に反映させますか？（現在入力されている内容は上書きされます）", { confirmLabel: "反映する", tone: "danger" })) {
             const nextData = {
                 ...formData,
                 story: brand.story || formData.story,
@@ -447,12 +448,12 @@ JANコード: ${formData.janCode || "なし"}
         });
     };
 
-    const handleRecalculateStorePrices = () => {
+    const handleRecalculateStorePrices = async () => {
         if (formData.sellingPrice <= 0) {
             showNotification("先に標準販売価格を入力してください。", "error");
             return;
         }
-        if (!window.confirm("販売先マスターの価格ルールを使って、すべての販売先別価格を再計算しますか？\n手入力した販売先別価格も置き換わります。")) return;
+        if (!await confirmDialog("販売先マスターの価格ルールを使って、すべての販売先別価格を再計算しますか？\n手入力した販売先別価格も置き換わります。", { confirmLabel: "再計算する", tone: "danger" })) return;
 
         const recalculated = recalculateStorePrices(formData.sellingPrice, activeRetailStores);
         setFormData(prev => ({ ...prev, ...recalculated }));

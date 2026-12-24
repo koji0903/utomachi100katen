@@ -21,11 +21,13 @@ import { ProxyInvoiceModal } from "@/components/ProxyInvoiceModal";
 import { InvoicePaymentModal } from "@/components/InvoicePaymentModal";
 import { summarizeTaxByRate } from "@/lib/taxUtils";
 import { calculateInvoiceBalance } from "@/lib/store";
+import { showNotification } from "@/lib/notifications";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
 
-const today = () => new Date().toISOString().split("T")[0];
+const today = () => japanDate();
 const year = new Date().getFullYear().toString();
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -253,7 +255,7 @@ function DocumentsPageContent() {
             await deleteIssuedDocument(id);
         } catch (error) {
             console.error('Failed to delete document:', error);
-            alert(error instanceof Error ? error.message : '帳票の削除に失敗しました。');
+            showNotification(error instanceof Error ? error.message : '帳票の削除に失敗しました。', "error");
         } finally {
             setDeletingId(null);
         }
@@ -274,7 +276,7 @@ function DocumentsPageContent() {
         try {
             const result = await convertMultipleToInvoice(selectedIds);
             if (result) {
-                alert("合算請求書を作成しました。");
+                showNotification("合算請求書を作成しました。", "success");
                 setSelectedIds([]);
             }
         } finally {
@@ -590,7 +592,7 @@ function DocumentsPageContent() {
                                                             <RotateCcw className="w-4 h-4" />
                                                         </button>
                                                         <button
-                                                            onClick={() => { if (window.confirm("この帳票を完全に削除しますか？")) permanentlyDeleteIssuedDocument(doc.id); }}
+                                                            onClick={async () => { if (await confirmDialog("この帳票を完全に削除しますか？", { confirmLabel: "完全に削除", tone: "danger" })) permanentlyDeleteIssuedDocument(doc.id); }}
                                                             title="完全削除"
                                                             className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 transition-colors"
                                                         >
@@ -611,12 +613,12 @@ function DocumentsPageContent() {
                                                         </button>
                                                         {doc.status === 'draft' && (
                                                             <button onClick={async () => {
-                                                                if (window.confirm("この下書きを発行済に変更しますか？")) {
+                                                                if (await confirmDialog("この下書きを発行済に変更しますか？", { confirmLabel: "発行済にする" })) {
                                                                     try {
                                                                         await updateIssuedDocument(doc.id, { status: 'issued' });
                                                                     } catch (err) {
                                                                         console.error("Failed to issue:", err);
-                                                                        alert("発行に失敗しました。");
+                                                                        showNotification("発行に失敗しました。", "error");
                                                                     }
                                                                 }
                                                             }}
@@ -662,7 +664,7 @@ function DocumentsPageContent() {
                                                                 </button>
                                                             );
                                                         })()}
-                                                        <button onClick={() => { if (window.confirm("この帳票をごみ箱に移動しますか？")) handleDelete(doc.id); }}
+                                                        <button onClick={async () => { if (await confirmDialog("この帳票をごみ箱に移動しますか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) handleDelete(doc.id); }}
                                                             title="削除"
                                                             className="p-1.5 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-500 transition-all">
                                                             <Trash2 className="w-4 h-4" />

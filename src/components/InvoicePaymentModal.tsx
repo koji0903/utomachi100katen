@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useStore, IssuedDocument, InvoicePayment } from "@/lib/store";
 import { NumberInput } from "@/components/NumberInput";
 import { X, CreditCard, Save } from "lucide-react";
+import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 interface InvoicePaymentModalProps {
     invoice: IssuedDocument;
@@ -16,7 +18,7 @@ const BRAND_LIGHT = "#f5eeee";
 
 export function InvoicePaymentModal({ invoice, initialAmount, onClose }: InvoicePaymentModalProps) {
     const { addInvoicePayment, generateDocNumber } = useStore();
-    const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
+    const [date, setDate] = useState(() => japanDate());
     const [amount, setAmount] = useState<number>(initialAmount);
     const [method, setMethod] = useState<InvoicePayment['method']>("銀行振込");
     const [notes, setNotes] = useState("");
@@ -26,11 +28,11 @@ export function InvoicePaymentModal({ invoice, initialAmount, onClose }: Invoice
     const handleSave = async () => {
         if (isSaving) return;
         if (!date || amount <= 0) {
-            alert("入金日と0円より大きい入金額を入力してください。");
+            showNotification("入金日と0円より大きい入金額を入力してください。", "error");
             return;
         }
         if (amount > initialAmount) {
-            alert(`入金額は現在の残高（¥${initialAmount.toLocaleString()}）以下で入力してください。`);
+            showNotification(`入金額は現在の残高（¥${initialAmount.toLocaleString()}）以下で入力してください。`, "error");
             return;
         }
 
@@ -59,7 +61,7 @@ export function InvoicePaymentModal({ invoice, initialAmount, onClose }: Invoice
             onClose();
         } catch (error) {
             console.error("Failed to save payment:", error);
-            alert(error instanceof Error ? error.message : "入金の登録に失敗しました。");
+            showNotification(error instanceof Error ? error.message : "入金の登録に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }

@@ -16,6 +16,7 @@ import { useEffect, useState, useMemo, useRef } from "react";
 import type { InventoryAudit, InventoryAuditItem } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
 import { NumberInput } from "@/components/NumberInput";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function InventoryAuditDetailPage() {
     const { id } = useParams();
@@ -137,7 +138,7 @@ export default function InventoryAuditDetailPage() {
 
     const handleComplete = async () => {
         if (!audit || id === 'new' || isSaving) return;
-        if (!window.confirm("棚卸しを確定しますか？棚卸し開始時との差異が現在の在庫に加算され、履歴が記録されます。")) return;
+        if (!await confirmDialog("棚卸しを確定しますか？棚卸し開始時との差異が現在の在庫に加算され、履歴が記録されます。", { confirmLabel: "確定する" })) return;
 
         setIsSaving(true);
         try {

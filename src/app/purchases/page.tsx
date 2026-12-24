@@ -13,6 +13,7 @@ import { showNotification } from "@/lib/notifications";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { PURCHASE_STATUS_ORDER } from "@/lib/inventoryConsistency";
 import { matchesPurchaseDate } from "@/lib/navigation";
+import { confirmDialog } from "@/lib/confirmDialog";
 
 function PurchasesPageContent() {
     const { isLoaded, purchases, products, suppliers, sales, addPurchase, updatePurchase, deletePurchase, restorePurchase, permanentlyDeletePurchase } = useStore();
@@ -45,7 +46,7 @@ function PurchasesPageContent() {
     };
 
     const handleAutoGenerate = async () => {
-        if (!window.confirm("在庫不足の商品に対して、自動的に発注データを作成しますか？")) return;
+        if (!await confirmDialog("在庫不足の商品に対して、自動的に発注データを作成しますか？", { confirmLabel: "作成する" })) return;
 
         setIsGenerating(true);
 
@@ -164,14 +165,14 @@ function PurchasesPageContent() {
         setIsModalOpen(true);
     };
 
-    const handleToggleStatus = (purchase: Purchase) => {
+    const handleToggleStatus = async (purchase: Purchase) => {
         const currentIndex = PURCHASE_STATUS_ORDER.indexOf(purchase.status);
 
         let nextStatus: Purchase['status'];
         if (currentIndex < PURCHASE_STATUS_ORDER.length - 1) {
             nextStatus = PURCHASE_STATUS_ORDER[currentIndex + 1];
         } else {
-            if (!window.confirm("支払済の発注記録を発注済に戻しますか？入荷日・支払日もリセットされます。")) {
+            if (!await confirmDialog("支払済の発注記録を発注済に戻しますか？入荷日・支払日もリセットされます。", { confirmLabel: "発注済に戻す", tone: "danger" })) {
                 return;
             }
             // Loop back to the beginning
@@ -224,7 +225,7 @@ function PurchasesPageContent() {
             });
             showNotification("入荷済みに更新し、在庫数へ反映しました。");
         } else {
-            if (!window.confirm("入荷済みのチェックを外して「発注済」に戻しますか？反映された在庫数も差し戻されます。")) {
+            if (!await confirmDialog("入荷済みのチェックを外して「発注済」に戻しますか？反映された在庫数も差し戻されます。", { confirmLabel: "発注済に戻す", tone: "danger" })) {
                 return;
             }
             await updatePurchase(purchase.id, {
@@ -241,8 +242,8 @@ function PurchasesPageContent() {
         }
     };
 
-    const handleDelete = (id: string) => {
-        if (window.confirm("この発注記録をゴミ箱に移動してもよろしいですか？")) {
+    const handleDelete = async (id: string) => {
+        if (await confirmDialog("この発注記録をゴミ箱に移動してもよろしいですか？", { confirmLabel: "ゴミ箱に移動", tone: "danger" })) {
             deletePurchase(id);
             showNotification("ゴミ箱に移動しました。");
         }
@@ -253,8 +254,8 @@ function PurchasesPageContent() {
         showNotification("発注記録を復元しました。");
     };
 
-    const handlePermanentDelete = (id: string) => {
-        if (window.confirm("この発注記録を完全に削除しますか？この操作は取り消せません。")) {
+    const handlePermanentDelete = async (id: string) => {
+        if (await confirmDialog("この発注記録を完全に削除しますか？この操作は取り消せません。", { confirmLabel: "完全に削除", tone: "danger" })) {
             permanentlyDeletePurchase(id);
             showNotification("完全に削除しました。");
         }

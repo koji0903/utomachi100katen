@@ -10,6 +10,7 @@ import { generateStoryPrompt } from "@/lib/aiPromptUtils";
 import { InvoicePaymentModal } from "./InvoicePaymentModal";
 import { X, Download, Printer, Loader2, Sparkles, FileText, Receipt, CreditCard, Save } from "lucide-react";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
+import { showNotification } from "@/lib/notifications";
 
 // ─── Brand token ─────────────────────────────────────────────────────────
 const BRAND = "#b27f79";
@@ -360,7 +361,7 @@ export function DocumentPreviewModal({
                     status: 'issued',
                     pdfUrl: pdfUrl 
                 });
-                alert("帳票を発行し、PDFをStorageに保存しました。");
+                showNotification("帳票を発行し、PDFをStorageに保存しました。", "success");
                 onIssued?.();
             } else {
                 // For new docs being issued from preview
@@ -368,7 +369,7 @@ export function DocumentPreviewModal({
             }
         } catch (err: any) {
             console.error("Issue and Save failed:", err);
-            alert("発行処理に失敗しました: " + err.message);
+            showNotification("発行処理に失敗しました: " + err.message, "error");
         } finally {
             setIsGenerating(false);
         }

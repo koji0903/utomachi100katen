@@ -5,6 +5,8 @@ import { X, Save, FileText, Plus } from "lucide-react";
 import { useStore, Transaction } from "@/lib/store";
 import { NumberInput } from "@/components/NumberInput";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { showNotification } from "@/lib/notifications";
+import { japanDate } from "@/lib/businessDate";
 
 interface TransactionModalProps {
     isOpen: boolean;
@@ -30,7 +32,7 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
         customerName: "",
         transactionType: "物販",
         channel: "スポット注文" as Transaction['channel'],
-        orderDate: new Date().toISOString().split("T")[0],
+        orderDate: japanDate(),
         deliveryDate: "",
         invoiceDate: "",
         dueDate: "",
@@ -69,7 +71,7 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
                     customerName: initialData.customerName,
                     transactionType: initialData.transactionType || "物販",
                     channel: initialData.channel,
-                    orderDate: initialData.orderDate || new Date().toISOString().split("T")[0],
+                    orderDate: initialData.orderDate || japanDate(),
                     deliveryDate: initialData.deliveryDate || "",
                     invoiceDate: initialData.invoiceDate || "",
                     dueDate: initialData.dueDate || "",
@@ -87,7 +89,7 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
                     customerName: "",
                     transactionType: "物販",
                     channel: "スポット注文",
-                    orderDate: new Date().toISOString().split("T")[0],
+                    orderDate: japanDate(),
                     deliveryDate: "",
                     invoiceDate: "",
                     dueDate: "",
@@ -152,7 +154,7 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
             onClose();
         } catch (error) {
             console.error("Failed to save transaction:", error);
-            alert("保存に失敗しました。");
+            showNotification("保存に失敗しました。", "error");
         } finally {
             setIsSaving(false);
         }

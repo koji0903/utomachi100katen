@@ -1997,7 +1997,7 @@ export function useStore() {
             type: original.type,
             docNumber: newDocNumber,
             status: 'draft' as const,
-            issuedDate: new Date().toISOString().split('T')[0],
+            issuedDate: japanDate(),
             period: original.period,
             recipientType: original.recipientType,
             storeId: original.storeId,
@@ -2031,7 +2031,7 @@ export function useStore() {
             type: 'invoice',
             docNumber: newDocNumber,
             status: 'issued' as const,
-            issuedDate: new Date().toISOString().split('T')[0],
+            issuedDate: japanDate(),
             period: original.period,
             recipientType: original.recipientType,
             storeId: original.storeId,
@@ -2121,7 +2121,7 @@ export function useStore() {
             type: 'invoice',
             docNumber: newDocNumber,
             status: 'issued',
-            issuedDate: new Date().toISOString().split('T')[0],
+            issuedDate: japanDate(),
             period: first.period, // Use first as default
             recipientType: first.recipientType,
             storeId: first.storeId,
@@ -2663,7 +2663,7 @@ export function useStore() {
 
     const fetchAndSaveWeatherIfNeeded = async (storeId: string, lat: number, lng: number, date: string) => {
         if (isDemoMode) return;
-        const today = new Date().toISOString().split('T')[0];
+        const today = japanDate();
         if (!date) date = today;
 
         const weatherId = `${storeId}_${date}`;
@@ -2834,7 +2834,7 @@ export function useStore() {
         const currentStock = currentSS?.stock || 0;
         const product = products.find(p => p.id === productId);
         const movementRef = doc(collection(db, "store_stock_movements"));
-        const movementDate = date || new Date().toISOString().split('T')[0];
+        const movementDate = date || japanDate();
         let diff = qty;
 
         if (isAbsolute) {
