@@ -1,10 +1,21 @@
 // src/lib/square-sync-client.ts
 
-import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp, setDoc, getDoc, deleteDoc } from "firebase/firestore";
+import { collection, getDocs, query, where, doc, updateDoc, serverTimestamp, setDoc, getDoc, writeBatch, type DocumentReference } from "firebase/firestore";
 import { apiFetch } from "@/lib/apiClient";
 
 import { db } from "@/lib/firebase";
-import { processSquareOrder } from "./square-processor";
+import { buildSquarePreloadContext, processSquareOrder } from "./square-processor";
+
+async function commitBatchedDeletes(refs: DocumentReference[]) {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+        const batch = writeBatch(db);
+        for (const ref of refs.slice(i, i + CHUNK_SIZE)) {
+            batch.delete(ref);
+        }
+        await batch.commit();
+    }
+}
 
 export interface SyncResult {
     success: boolean;
@@ -73,15 +84,17 @@ export async function syncWithSquare(storeId: string, options?: { skipInventory?
         squareLocationId = orderData.locationId;
         const orders = orderData.orders || [];
 
-        // 4. Firestore への注文反映 (Firestore 書き込み - Client Auth)
+        // 4. Firestore への注文反映 (商品マスタを事前ロードして N+1 を解消)
         let newOrdersCount = 0;
         const processedOrderIds = [];
         const targetStore = { id: storeId, name: storeData.name };
+        const preloadContext = orders.length > 0 ? await buildSquarePreloadContext() : undefined;
 
         for (const order of orders) {
             const result = await processSquareOrder(order, { 
                 skipInventory,
-                targetStore
+                targetStore,
+                preload: preloadContext,
             });
 
 
@@ -123,11 +136,16 @@ export async function syncWithSquare(storeId: string, options?: { skipInventory?
                 }
             }
             if (allChunksOk) {
-                // 同期時刻の更新
-                for (const p of productsWithId) {
-                    await updateDoc(doc(db, "products", p.id), {
-                        lastSquareSyncAt: serverTimestamp()
-                    });
+                // 同期時刻の一括更新（400件チャンク writeBatch）
+                const BATCH_CHUNK = 400;
+                for (let i = 0; i < productsWithId.length; i += BATCH_CHUNK) {
+                    const batch = writeBatch(db);
+                    for (const p of productsWithId.slice(i, i + BATCH_CHUNK)) {
+                        batch.update(doc(db, "products", p.id), {
+                            lastSquareSyncAt: serverTimestamp()
+                        });
+                    }
+                    await batch.commit();
                 }
             }
         }
@@ -180,42 +198,40 @@ export async function resetSquareData(): Promise<{ success: boolean; message: st
     try {
         console.log("[Square Reset] Starting comprehensive cleanup...");
         
-        // 1. Transactionのクリーンアップ
+        // 1. Transactionのクリーンアップ（writeBatch 一括削除）
         const qTransactions = query(collection(db, "transactions"), where("squareOrderId", "!=", null));
         const snapTransactions = await getDocs(qTransactions);
         const transIds = snapTransactions.docs.map(d => d.id);
-        
-        for (const tDoc of snapTransactions.docs) {
-            await deleteDoc(tDoc.ref);
-        }
+        const transIdSet = new Set(transIds);
+
+        await commitBatchedDeletes(snapTransactions.docs.map(d => d.ref));
         console.log(`[Square Reset] Deleted ${snapTransactions.docs.length} transactions.`);
 
-        // 2. Transaction Itemのクリーンアップ
-        for (const tId of transIds) {
-            const qItems = query(collection(db, "transaction_items"), where("transactionId", "==", tId));
-            const snapItems = await getDocs(qItems);
-            for (const iDoc of snapItems.docs) await deleteDoc(iDoc.ref);
+        // 2. Transaction Item & Stock Movement のクリーンアップ（in クエリ30件チャンク＋writeBatch）
+        const refsToDelete: DocumentReference[] = [];
+        const IN_CHUNK = 30;
+        for (let i = 0; i < transIds.length; i += IN_CHUNK) {
+            const idChunk = transIds.slice(i, i + IN_CHUNK);
+            const [snapItems, snapStock] = await Promise.all([
+                getDocs(query(collection(db, "transaction_items"), where("transactionId", "in", idChunk))),
+                getDocs(query(collection(db, "stock_movements"), where("referenceId", "in", idChunk))),
+            ]);
+            snapItems.docs.forEach(d => refsToDelete.push(d.ref));
+            snapStock.docs.forEach(d => refsToDelete.push(d.ref));
         }
 
         // 3. Salesのクリーンアップ (square_ID または transactionId 紐付け)
-        const qSales = collection(db, "sales");
-        const snapSales = await getDocs(qSales);
+        const snapSales = await getDocs(collection(db, "sales"));
         let deletedSalesCount = 0;
         for (const sDoc of snapSales.docs) {
             const data = sDoc.data();
-            if (sDoc.id.startsWith("square_") || (data.transactionId && transIds.includes(data.transactionId))) {
-                await deleteDoc(sDoc.ref);
+            if (sDoc.id.startsWith("square_") || (data.transactionId && transIdSet.has(data.transactionId))) {
+                refsToDelete.push(sDoc.ref);
                 deletedSalesCount++;
             }
         }
-        console.log(`[Square Reset] Deleted ${deletedSalesCount} sales records.`);
-
-        // 4. Stock Movementのクリーンアップ
-        for (const tId of transIds) {
-            const qStock = query(collection(db, "stock_movements"), where("referenceId", "==", tId));
-            const snapStock = await getDocs(qStock);
-            for (const stDoc of snapStock.docs) await deleteDoc(stDoc.ref);
-        }
+        await commitBatchedDeletes(refsToDelete);
+        console.log(`[Square Reset] Deleted ${deletedSalesCount} sales records and ${refsToDelete.length - deletedSalesCount} related items/movements.`);
 
         return { success: true, message: "Square関連の全データを削除しました。在庫整合性を保つため、同期時は「在庫増減なし」モードでの同期を推奨します。" };
     } catch (error: any) {

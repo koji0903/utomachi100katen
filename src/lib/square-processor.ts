@@ -17,12 +17,52 @@ const formatSquareMoney = (money: { amount: number, currency: string }) => {
 
 
 
+export interface SquarePreloadProduct {
+    id: string;
+    data: Record<string, any>;
+}
+
+export interface SquarePreloadContext {
+    productsByVariantId: Map<string, SquarePreloadProduct>;
+    productsByName: Map<string, SquarePreloadProduct>;
+    productsById: Map<string, SquarePreloadProduct>;
+}
+
+/**
+ * Square 同期バッチ用に商品マスタを事前ロードし、注文ループ内の N+1 クエリを解消します。
+ */
+export async function buildSquarePreloadContext(): Promise<SquarePreloadContext> {
+    const productsSnap = await getDocs(collection(db, "products"));
+    const productsByVariantId = new Map<string, SquarePreloadProduct>();
+    const productsByName = new Map<string, SquarePreloadProduct>();
+    const productsById = new Map<string, SquarePreloadProduct>();
+
+    for (const pDoc of productsSnap.docs) {
+        const data = pDoc.data();
+        if (data.isTrashed === true) continue;
+        const entry: SquarePreloadProduct = { id: pDoc.id, data };
+        productsById.set(pDoc.id, entry);
+        if (typeof data.squareVariantId === "string" && data.squareVariantId && !productsByVariantId.has(data.squareVariantId)) {
+            productsByVariantId.set(data.squareVariantId, entry);
+        }
+        if (typeof data.name === "string" && data.name && !productsByName.has(data.name)) {
+            productsByName.set(data.name, entry);
+        }
+    }
+
+    return { productsByVariantId, productsByName, productsById };
+}
+
 /**
  * Square の注文データを本システムの Firestore に反映します
  */
-export async function processSquareOrder(order: SquareOrder, options?: { skipInventory?: boolean, targetStore?: { id: string, name: string } }) {
+export async function processSquareOrder(
+    order: SquareOrder,
+    options?: { skipInventory?: boolean; targetStore?: { id: string; name: string }; preload?: SquarePreloadContext }
+) {
     const skipInventory = options?.skipInventory ?? false;
     const targetStore = options?.targetStore;
+    const preload = options?.preload;
     console.log(`[Square Processor] Processing order: ${order.id}${skipInventory ? ' (In SkipInventory Mode)' : ''}`);
 
     let retailStore: { id: string, name: string } | null = null;
@@ -40,11 +80,6 @@ export async function processSquareOrder(order: SquareOrder, options?: { skipInv
             retailStore = { id: activeStoreDoc.id, name: activeStoreDoc.data().name };
         } else {
             console.error(`[Square Processor] No store found for Location ID: ${order.locationId} | Order: ${order.id}`);
-
-            // 【診断ログ】登録されている全ての Location ID を出力（原因特定しやすくするため）
-            const allStoresSnap = await getDocs(collection(db, "retailStores"));
-            const registeredIds = allStoresSnap.docs.map(d => `${d.data().name}: ${d.data().squareLocationId}`).filter(id => id.includes('undefined') === false);
-            console.log(`[Square Processor] Registered Location IDs in custom DB:`, registeredIds);
         }
     }
 
@@ -127,27 +162,45 @@ export async function processSquareOrder(order: SquareOrder, options?: { skipInv
         let productData: any = null;
 
         if (item.catalogObjectId) {
-            const pQuery = query(productsRef, where("squareVariantId", "==", item.catalogObjectId));
-            const pSnap = await getDocs(pQuery);
-            const activeProductDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
-            if (activeProductDoc) {
-                productId = activeProductDoc.id;
-                productData = activeProductDoc.data();
-                productName = productData.name;
+            if (preload) {
+                const matched = preload.productsByVariantId.get(item.catalogObjectId);
+                if (matched) {
+                    productId = matched.id;
+                    productData = matched.data;
+                    productName = productData.name;
+                }
             } else {
-                console.warn(`[Square Processor] Product not found for Catalog ID: ${item.catalogObjectId} (${item.name}). Trying name match...`);
+                const pQuery = query(productsRef, where("squareVariantId", "==", item.catalogObjectId));
+                const pSnap = await getDocs(pQuery);
+                const activeProductDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+                if (activeProductDoc) {
+                    productId = activeProductDoc.id;
+                    productData = activeProductDoc.data();
+                    productName = productData.name;
+                } else {
+                    console.warn(`[Square Processor] Product not found for Catalog ID: ${item.catalogObjectId} (${item.name}). Trying name match...`);
+                }
             }
         }
 
         // --- フォールバック: 名前での検索 ---
         if (!productId && item.name) {
-            const pQueryByName = query(productsRef, where("name", "==", item.name), where("isTrashed", "==", false));
-            const pSnapByName = await getDocs(pQueryByName);
-            if (!pSnapByName.empty) {
-                productId = pSnapByName.docs[0].id;
-                productData = pSnapByName.docs[0].data();
-                productName = productData.name;
-                console.log(`[Square Processor]   -> Found by Name match: ${productName}`);
+            if (preload) {
+                const matched = preload.productsByName.get(item.name);
+                if (matched) {
+                    productId = matched.id;
+                    productData = matched.data;
+                    productName = productData.name;
+                }
+            } else {
+                const pQueryByName = query(productsRef, where("name", "==", item.name), where("isTrashed", "==", false));
+                const pSnapByName = await getDocs(pQueryByName);
+                if (!pSnapByName.empty) {
+                    productId = pSnapByName.docs[0].id;
+                    productData = pSnapByName.docs[0].data();
+                    productName = productData.name;
+                    console.log(`[Square Processor]   -> Found by Name match: ${productName}`);
+                }
             }
         }
 
@@ -180,12 +233,22 @@ export async function processSquareOrder(order: SquareOrder, options?: { skipInv
                     const compQty = Number(comp?.quantity) || 0;
                     if (!compProductId || compQty <= 0) continue;
 
-                    const compSnap = await getDoc(doc(db, "products", compProductId));
-                    if (!compSnap.exists() || compSnap.data()?.isTrashed === true) {
-                        console.warn(`[Square Processor] Component product ${compProductId} for composite ${productId} not found or trashed. Skipping.`);
-                        continue;
+                    let compName: string | null = null;
+                    if (preload) {
+                        const compEntry = preload.productsById.get(compProductId);
+                        if (!compEntry) {
+                            console.warn(`[Square Processor] Component product ${compProductId} for composite ${productId} not found or trashed. Skipping.`);
+                            continue;
+                        }
+                        compName = String(compEntry.data?.name || productName || "不明な商品");
+                    } else {
+                        const compSnap = await getDoc(doc(db, "products", compProductId));
+                        if (!compSnap.exists() || compSnap.data()?.isTrashed === true) {
+                            console.warn(`[Square Processor] Component product ${compProductId} for composite ${productId} not found or trashed. Skipping.`);
+                            continue;
+                        }
+                        compName = String(compSnap.data()?.name || productName || "不明な商品");
                     }
-                    const compName = String(compSnap.data()?.name || productName || "不明な商品");
                     const deductQty = compQty * qty;
                     const existing = desiredEffectsMap.get(compProductId);
                     desiredEffectsMap.set(compProductId, {

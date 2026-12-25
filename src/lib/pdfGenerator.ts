@@ -1,14 +1,18 @@
 // src/lib/pdfGenerator.ts
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
-import DOMPurify from "dompurify";
+import type jsPDF from "jspdf";
 
 /**
  * Helper to generate jsPDF instance from an element
  */
 async function generatePdfInstance(element: HTMLElement): Promise<jsPDF> {
+    const [{ default: JsPDF }, { default: html2canvas }, { default: DOMPurify }] = await Promise.all([
+        import("jspdf"),
+        import("html2canvas"),
+        import("dompurify"),
+    ]);
     try {
     const iframe = document.createElement("iframe");
+    iframe.setAttribute("sandbox", "allow-same-origin");
     iframe.style.position = "absolute";
     iframe.style.width = "0";
     iframe.style.height = "0";
@@ -100,7 +104,7 @@ async function generatePdfInstance(element: HTMLElement): Promise<jsPDF> {
         const imgHeight = (canvas.height * imgWidth) / canvas.width;
         let heightLeft = imgHeight;
 
-        const pdf = new jsPDF({
+        const pdf = new JsPDF({
             orientation: "portrait",
             unit: "mm",
             format: "a4",

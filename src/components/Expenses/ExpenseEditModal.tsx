@@ -11,6 +11,7 @@ import { useStore } from "@/lib/store";
 import { Expense, ExpenseCategory, PaymentMethod } from "@/lib/types/expense";
 import { showNotification } from "@/lib/notifications";
 import { FilePreviewModal } from "./FilePreviewModal";
+import { isTrustedStorageUrl } from "@/lib/safeUrl";
 
 interface ExpenseEditModalProps {
     isOpen: boolean;
@@ -113,7 +114,7 @@ export function ExpenseEditModal({ isOpen, onClose, expense }: ExpenseEditModalP
                             <p className="text-slate-400 text-xs mt-1 font-bold italic tracking-wide uppercase">Edit Expense details</p>
                         </div>
 
-                        {expense.fileUrl ? (
+                        {expense.fileUrl && isTrustedStorageUrl(expense.fileUrl) ? (
                             <div className="w-full h-full flex flex-col items-center justify-center bg-white rounded-3xl border-2 border-slate-100 p-4 shadow-sm overflow-hidden group relative mt-16">
                                 {isPdf ? (
                                     <div className="w-full h-full relative">

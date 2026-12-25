@@ -7,6 +7,7 @@ import { NumberInput } from "@/components/NumberInput";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { showNotification } from "@/lib/notifications";
 import { japanDate } from "@/lib/businessDate";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 interface TransactionModalProps {
     isOpen: boolean;
@@ -18,6 +19,7 @@ const CHANNELS = ['スポット注文', '卸販売', '委託販売', '店頭販�
 const STATUSES = ['受注', '納品済', '請求済', '一部入金', '入金済', '完了'] as const;
 
 export function TransactionModal({ isOpen, onClose, initialData }: TransactionModalProps) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen, onClose });
     const { addTransaction, updateTransaction, retailStores, spotRecipients, addSpotRecipient } = useStore();
     const retailStoresRef = useRef(retailStores);
     const spotRecipientsRef = useRef(spotRecipients);
@@ -162,7 +164,7 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
 
     return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-2xl max-h-[95vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={initialData ? "取引情報を編集" : "新規取引を追加"} className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-2xl max-h-[95vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200">
                 <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-white min-h-[72px]">
                     <div className="flex items-center gap-3">
                         <div className="p-2 bg-blue-50 text-blue-600 rounded-lg">
@@ -173,10 +175,12 @@ export function TransactionModal({ isOpen, onClose, initialData }: TransactionMo
                         </h2>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
+                        aria-label="取引モーダルを閉じる"
                         className="text-slate-400 hover:text-slate-600 hover:bg-slate-100 p-2 rounded-full transition-colors flex-shrink-0"
                     >
-                        <X className="w-5 h-5" />
+                        <X className="w-5 h-5" aria-hidden="true" />
                     </button>
                 </div>
 

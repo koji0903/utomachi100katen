@@ -340,23 +340,27 @@ export function CommandPalette({ isOpen, onClose }: CommandPaletteProps) {
 
     return (
         <div 
-            className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-[100] flex items-start justify-center pt-24 px-4 sm:px-6 transition-all animate-in fade-in duration-200"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-md z-[100] flex items-start justify-center pt-6 sm:pt-24 px-4 sm:px-6 transition-all animate-in fade-in duration-200"
             onClick={onClose}
         >
             <div 
-                className="w-full max-w-2xl bg-white/95 backdrop-blur-xl border border-slate-200/50 shadow-2xl rounded-3xl overflow-hidden flex flex-col max-h-[520px] scale-100 animate-in zoom-in-95 duration-200"
+                role="dialog"
+                aria-modal="true"
+                aria-label="コマンドパレット"
+                className="w-full max-w-2xl bg-white/95 backdrop-blur-xl border border-slate-200/50 shadow-2xl rounded-3xl overflow-hidden flex flex-col max-h-[70dvh] sm:max-h-[520px] scale-100 animate-in zoom-in-95 duration-200"
                 onClick={(e) => e.stopPropagation()} // Prevent closing when clicking inside
             >
                 {/* Search Header */}
                 <div className="flex items-center gap-4 px-6 py-4.5 border-b border-slate-100 shrink-0 relative group">
-                    <Search className="w-5 h-5 text-slate-400 group-focus-within:text-[#1e3a8a] transition-colors" />
+                    <Search className="w-5 h-5 text-slate-400 group-focus-within:text-[#1e3a8a] transition-colors" aria-hidden="true" />
                     <input 
                         ref={inputRef}
                         type="text"
+                        aria-label="機能や画面を検索"
                         placeholder="機能、移動先、またはやりたいアクションを入力..."
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full text-slate-700 bg-transparent text-base font-bold focus:outline-none placeholder:text-slate-300 pr-12"
+                        className="w-full text-slate-700 bg-transparent text-base font-bold focus:outline-none placeholder:text-slate-400 pr-12"
                     />
                     <kbd className="absolute right-6 top-1/2 -translate-y-1/2 flex items-center gap-0.5 px-2 py-0.5 bg-slate-50 border border-slate-100 rounded text-[9px] font-black text-slate-400 shadow-sm">
                         ESC

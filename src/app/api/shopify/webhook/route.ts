@@ -39,10 +39,25 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
         }
 
-        const orderData = JSON.parse(body);
+        const topic = req.headers.get("X-Shopify-Topic");
+        const ALLOWED_TOPICS = new Set(["orders/create", "orders/paid", "orders/updated"]);
+        if (topic && !ALLOWED_TOPICS.has(topic)) {
+            return NextResponse.json({ success: true, skipped: true, reason: "ignored_topic" });
+        }
+
+        let orderData: any;
+        try {
+            orderData = JSON.parse(body);
+        } catch {
+            return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+        }
 
         if (!orderData?.id || !Array.isArray(orderData?.line_items)) {
             return NextResponse.json({ error: "Invalid order payload" }, { status: 400 });
+        }
+
+        if (orderData.cancelled_at || orderData.financial_status === "voided") {
+            return NextResponse.json({ success: true, skipped: true, reason: "cancelled_or_voided" });
         }
 
         // 2. 注文データのパース (ShopifyOrder インターフェースに合わせる)

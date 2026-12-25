@@ -22,10 +22,12 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error) {
-    if (process.env.NODE_ENV !== "production") {
-      console.error("[ErrorBoundary]", error);
-    }
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("[ErrorBoundary]", {
+      name: error.name,
+      message: error.message,
+      componentStack: process.env.NODE_ENV !== "production" ? errorInfo.componentStack : undefined,
+    });
   }
 
   retry = () => {

@@ -39,7 +39,7 @@ async function verifyAuth(
                 { status: 500 },
             );
         }
-        const decoded = await auth.verifyIdToken(idToken);
+        const decoded = await auth.verifyIdToken(idToken, true);
         return {
             uid: decoded.uid,
             email: decoded.email ?? null,

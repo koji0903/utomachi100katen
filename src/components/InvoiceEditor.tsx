@@ -242,8 +242,8 @@ export function InvoiceEditor({ items, adjustments, taxRate, taxType = 'inclusiv
                                     />
                                 </td>
                                 <td className="py-2 px-2 text-center">
-                                    <button onClick={() => removeItem(item.id)} className="p-1.5 opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 transition-all">
-                                        <Trash2 className="w-3.5 h-3.5" />
+                                    <button type="button" onClick={() => removeItem(item.id)} aria-label="明細行を削除" className="p-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 text-slate-400 hover:text-red-500 transition-all">
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                                     </button>
                                 </td>
                             </tr>
@@ -343,8 +343,8 @@ export function InvoiceEditor({ items, adjustments, taxRate, taxType = 'inclusiv
                             onChange={val => updateAdjustment(adj.id, { amount: val ?? 0 })}
                             className="w-24 bg-transparent border-none focus:ring-0 p-0 text-right text-xs font-mono font-bold text-rose-600"
                         />
-                        <button onClick={() => removeAdjustment(adj.id)} className="p-1 opacity-0 group-hover:opacity-100 text-slate-300 hover:text-red-500 transition-all">
-                            <Trash2 className="w-3 h-3" />
+                        <button type="button" onClick={() => removeAdjustment(adj.id)} aria-label="調整行を削除" className="p-1.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 text-slate-400 hover:text-red-500 transition-all">
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                     </div>
                 ))}

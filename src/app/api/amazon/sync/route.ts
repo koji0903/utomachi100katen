@@ -51,15 +51,18 @@ export const POST = withAuth(async (_req, { uid }) => {
             });
         }
 
-        // 1. 同期が有効な商品を取得
-        const productsRef = db.collection("products");
-        const querySnapshot = await productsRef.where("amazonSyncEnabled", "==", true).get();
+        // 1. 商品マスター・Amazon店舗・SKUマッピングを一括事前ロード（二重全件読込を解消）
+        const [allProductsSnap, storeSnap, mappingsSnap] = await Promise.all([
+            db.collection("products").get(),
+            db.collection("retailStores").where("name", "==", "Amazon").get(),
+            db.collection("amazon_sku_mappings").get(),
+        ]);
 
         const syncResults = [];
 
-        for (const productDoc of querySnapshot.docs) {
+        for (const productDoc of allProductsSnap.docs) {
             const product = productDoc.data();
-            if (product.isTrashed === true) continue;
+            if (product.isTrashed === true || product.amazonSyncEnabled !== true) continue;
             const sku = product.amazonSku;
 
             if (sku) {
@@ -94,22 +97,11 @@ export const POST = withAuth(async (_req, { uid }) => {
         }
 
         // 1.5. Amazon用の店舗を特定
-        const storesRef = db.collection("retailStores");
-        const storeSnap = await storesRef
-            .where("name", "==", "Amazon")
-            .get();
-
         let amazonStore: { id: string, name: string } | null = null;
         const activeStoreDoc = storeSnap.docs.find(candidate => candidate.data().isTrashed !== true);
         if (activeStoreDoc) {
             amazonStore = { id: activeStoreDoc.id, name: activeStoreDoc.data().name };
         }
-
-        // 1.6. Amazon SKU マッピングおよび商品マスターを事前ロード
-        const [mappingsSnap, allProductsSnap] = await Promise.all([
-            db.collection("amazon_sku_mappings").get(),
-            db.collection("products").get(),
-        ]);
 
         const activeProductMap = new Map<string, {
             id: string;
@@ -213,8 +205,14 @@ export const POST = withAuth(async (_req, { uid }) => {
                     continue;
                 }
 
+                const deterministicRef = db.collection("transactions").doc(`amazon_${order.amazonOrderId}`);
+                const deterministicSnap = await deterministicRef.get();
+                if (deterministicSnap.exists) {
+                    continue;
+                }
                 const existingDocs = await db.collection("transactions")
                     .where("amazonOrderId", "==", order.amazonOrderId)
+                    .limit(1)
                     .get();
 
                 if (existingDocs.empty) {

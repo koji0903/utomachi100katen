@@ -110,11 +110,26 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.37.0 */}
+                    {/* v1.38.0 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">セキュリティ・コスト・パフォーマンス・UI/a11yの総合改善（Phase 1〜3）</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li><strong>セキュリティ強化</strong>：ファイルURLのオリジン・スキーム検証、印刷用PDFのContent-Type強制、メール添付PDFのマジックバイト検証、失効済みFirebase IDトークンの即時拒否、Amazon商品ID・SKU予約ID・Shopify Webhookトピック検証、本番環境Emulator誤接続ガードを追加。</li>
+                                <li><strong>Firebaseコスト削減・同期高速化</strong>：SWRキャッシュをログインユーザー単位で分離し、単一マスタ・経費・課題・工数・固定費等の更新時フル再読込をローカルキャッシュ更新へ切替。固定費保存・一括削除のバッチ化、Shopify/Square/Amazon同期のN+1クエリ解消、リピーター判定の集計クエリ化、天気Cronの並列バッチ化＆タイムアウト設定を実施。</li>
+                                <li><strong>描画・バンドル高速化</strong>：取引・統合売上の結合処理をMapルックアップ化（O(N+M)）。トップページの経営コックピットおよび商品ブランディングハブを動的読み込み化し、非表示タブの重い集計をスキップ。PDF生成ライブラリ（jsPDF / html2canvas / DOMPurify）も実行時読み込み化。</li>
+                                <li><strong>二重送信防止・UI/a11y統一</strong>：主要モーダル11画面に共通a11yフック（Esc閉じ・フォーカストラップ・フォーカス復帰・role=&quot;dialog&quot;）と二重送信ガードを導入。ツールチップのスマホタップ対応、ログイン画面のラベル紐づけ・エラー通知、商品/在庫テーブルのソートボタン化、アイコンボタンの読み上げ対応、モバイル横スクロール・ピンチズーム・専用エラー画面を整備。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.37.0 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.37.0 - 2026.12.25</div>
                             <h3 className="font-bold text-slate-800 mb-2">在庫移動・変換履歴の時点在庫数表示に対応</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li>「在庫移動・変換履歴」モーダルで、各履歴の単独の入出庫数に加えて、その時点での在庫数を表示するように拡張。</li>

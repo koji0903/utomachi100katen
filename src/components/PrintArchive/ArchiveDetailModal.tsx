@@ -6,6 +6,8 @@ import { useStore } from "@/lib/store";
 import { PrintArchive, PrintArchiveHistory, ArchiveCategory } from "@/lib/types/printArchive";
 import { showNotification } from "@/lib/notifications";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { isTrustedStorageUrl } from "@/lib/safeUrl";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 const CATEGORIES: ArchiveCategory[] = ['出荷伝票', '請求書', '領収書', '納品書', 'その他'];
 
@@ -16,6 +18,7 @@ interface ArchiveDetailModalProps {
 }
 
 export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailModalProps) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen, onClose });
     const { updatePrintArchive, logArchiveActivity, deletePrintArchive } = useStore();
     const [memo, setMemo] = useState(archive.memo || "");
     const [isEditingMemo, setIsEditingMemo] = useState(false);
@@ -93,14 +96,26 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
     };
 
     const handlePrint = async () => {
+        if (!isTrustedStorageUrl(archive.fileUrl)) {
+            showNotification("許可されていないファイルURLのため印刷できません。", "error");
+            return;
+        }
         setIsPrinting(true);
         logArchiveActivity(archive.id, 'print', '印刷用データを準備しています');
         
         try {
             // Fetch the PDF as a blob to bypass cross-origin print blocks
             const response = await fetch(archive.fileUrl);
-            const blob = await response.blob();
-            const blobUrl = URL.createObjectURL(blob);
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}`);
+            }
+            const contentType = (response.headers.get("content-type") || "").toLowerCase();
+            if (!contentType.includes("application/pdf")) {
+                throw new Error("PDF以外のファイル形式は直接印刷できません。");
+            }
+            const buffer = await response.arrayBuffer();
+            const pdfBlob = new Blob([buffer], { type: "application/pdf" });
+            const blobUrl = URL.createObjectURL(pdfBlob);
 
             // Create a hidden iframe for printing
             const iframe = document.createElement('iframe');
@@ -114,7 +129,9 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                     iframe.contentWindow?.print();
                     // Cleanup
                     setTimeout(() => {
-                        document.body.removeChild(iframe);
+                        if (iframe.parentNode) {
+                            document.body.removeChild(iframe);
+                        }
                         URL.revokeObjectURL(blobUrl);
                         setIsPrinting(false);
                     }, 1000);
@@ -122,11 +139,8 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
             };
         } catch (error) {
             console.error("Print failed, falling back to new tab:", error);
-            // Fallback: Open in new tab
-            const win = window.open(archive.fileUrl, '_blank');
-            if (win) {
-                win.onload = () => win.print();
-            }
+            // Fallback: Open in new tab safely
+            window.open(archive.fileUrl, '_blank', 'noopener,noreferrer');
             setIsPrinting(false);
         }
     };
@@ -144,7 +158,7 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-5xl h-[90vh] flex overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`${archive.title}の詳細`} className="bg-white rounded-2xl shadow-xl w-full max-w-5xl h-[90vh] flex overflow-hidden animate-in fade-in zoom-in duration-200">
                 {/* Left Side: Preview */}
                 <div className="flex-1 bg-slate-100 flex flex-col">
                     <div className="p-4 bg-white border-b border-slate-200 flex justify-between items-center">
@@ -161,24 +175,32 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                                 <Printer className={`w-4 h-4 ${isPrinting ? 'animate-pulse' : ''}`} /> 
                                 {isPrinting ? '準備中...' : '印刷'}
                             </button>
-                            <a 
-                                href={archive.fileUrl} 
-                                target="_blank" 
-                                rel="noopener noreferrer"
-                                className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all"
-                                title="ブラウザで直接開く"
-                            >
-                                <Eye className="w-4 h-4" />
-                            </a>
+                            {isTrustedStorageUrl(archive.fileUrl) && (
+                                <a 
+                                    href={archive.fileUrl} 
+                                    target="_blank" 
+                                    rel="noopener noreferrer"
+                                    className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all"
+                                    title="ブラウザで直接開く"
+                                    aria-label="ブラウザで直接開く"
+                                >
+                                    <Eye className="w-4 h-4" />
+                                </a>
+                            )}
                         </div>
                     </div>
                     <div className="flex-1 relative bg-slate-200 shadow-inner overflow-hidden">
-                        <iframe 
-                            src={`${archive.fileUrl}#toolbar=0&navpanes=0&scrollbar=1`} 
-                            className="w-full h-full border-none"
-                            title="PDF Preview"
-                        />
-                        {/* Overlay to detect initial load if needed, but standard iframe usually works */}
+                        {isTrustedStorageUrl(archive.fileUrl) ? (
+                            <iframe 
+                                src={`${archive.fileUrl}#toolbar=0&navpanes=0&scrollbar=1`} 
+                                className="w-full h-full border-none"
+                                title="PDF Preview"
+                            />
+                        ) : (
+                            <div className="w-full h-full flex items-center justify-center text-sm font-bold text-slate-500 p-6 text-center">
+                                許可されていないURLのためプレビューを表示できません。
+                            </div>
+                        )}
                     </div>
                 </div>
 
@@ -186,7 +208,7 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                 <div className="w-80 sm:w-96 border-l border-slate-200 flex flex-col bg-white">
                     <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
                         <h2 className="text-lg font-bold text-slate-900">詳細情報</h2>
-                        <button onClick={onClose} className="p-2 hover:bg-slate-200 rounded-lg transition-colors">
+                        <button onClick={onClose} aria-label="詳細モーダルを閉じる" className="p-2 hover:bg-slate-200 rounded-lg transition-colors">
                             <X className="w-5 h-5 text-slate-500" />
                         </button>
                     </div>

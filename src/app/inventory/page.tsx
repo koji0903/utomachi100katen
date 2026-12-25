@@ -37,9 +37,10 @@ import { NumberInput } from "@/components/NumberInput";
 import { japanDate } from "@/lib/businessDate";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { buildProductStockHistory, type ProductStockHistoryItem } from "@/lib/productStockHistory";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 export default function InventoryPage() {
-    const { products, stockMovements, suppliers, storeStocks, retailStores, loadingProducts, updateStoreStock, mutateSales, mutateProducts, mutateStockMovements, sales } = useStore();
+    const { isLoaded, products, stockMovements, suppliers, storeStocks, retailStores, loadingProducts, updateStoreStock, mutateSales, mutateProducts, mutateStockMovements, sales } = useStore();
 
     const [viewType, setViewType] = useState<'global' | 'store' | 'delivery'>('global');
     const [selectedStoreId, setSelectedStoreId] = useState<string>("");
@@ -48,7 +49,8 @@ export default function InventoryPage() {
     const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
     const [adjustmentTarget, setAdjustmentTarget] = useState<{ storeId: string; productId: string; productName: string; currentStock: number } | null>(null);
     const [historyProductId, setHistoryProductId] = useState<string | null>(null);
-    const [isSyncing, setIsSyncing] = useState(false);
+    const [isSquareSyncing, setIsSquareSyncing] = useState(false);
+    const [isAmazonSyncing, setIsAmazonSyncing] = useState(false);
 
     // Get low stock products
     const lowStockProducts = products.filter(p => !p.isTrashed && (p.stock || 0) <= (p.alertThreshold || 5));
@@ -138,7 +140,7 @@ export default function InventoryPage() {
             return;
         }
 
-        setIsSyncing(true);
+        setIsSquareSyncing(true);
         try {
             const result = await syncWithSquare(targetStore.id);
             if (result.success) {
@@ -156,7 +158,7 @@ export default function InventoryPage() {
             console.error("Square Sync Error:", error);
             showNotification(error.message || "Square同期中にエラーが発生しました。", "error");
         } finally {
-            setIsSyncing(false);
+            setIsSquareSyncing(false);
         }
     };
 
@@ -201,8 +203,12 @@ export default function InventoryPage() {
     
 
 
+    if (!isLoaded) {
+        return <div role="status" className="p-4 sm:p-8 text-slate-500 animate-pulse">在庫データを読み込み中...</div>;
+    }
+
     return (
-        <div className="max-w-7xl mx-auto space-y-6 pb-20">
+        <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-6 pb-20">
             {/* 業務導線クイックハブ（在庫を増減させる全オペレーションへの直接タブ） */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide border-b border-slate-200/80">
                 <Link
@@ -280,18 +286,19 @@ export default function InventoryPage() {
                         <div className="flex items-center gap-2">
                             <button
                                 onClick={handleSquareSync}
-                                disabled={isSyncing}
+                                disabled={isSquareSyncing || isAmazonSyncing}
                                 className="flex items-center gap-2 px-5 py-2.5 bg-purple-600 text-white font-bold rounded-xl hover:bg-purple-700 disabled:bg-purple-300 transition-all shadow-lg shadow-purple-900/10 active:scale-95"
                             >
-                                <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
-                                {isSyncing ? 'Square同期中' : 'Square同期'}
+                                <RefreshCw className={`w-5 h-5 ${isSquareSyncing ? 'animate-spin' : ''}`} />
+                                {isSquareSyncing ? 'Square同期中' : 'Square同期'}
                             </button>
                         </div>
                     )}
 
                     <button
                         onClick={async () => {
-                            setIsSyncing(true);
+                            if (isAmazonSyncing || isSquareSyncing) return;
+                            setIsAmazonSyncing(true);
                             try {
                                 const res = await apiFetch("/api/amazon/sync", { method: "POST" });
                                 const data = await res.json();
@@ -309,14 +316,14 @@ export default function InventoryPage() {
                                     showNotification("同期に失敗しました。", "error");
                                 }
                             } finally {
-                                setIsSyncing(false);
+                                setIsAmazonSyncing(false);
                             }
                         }}
-                        disabled={isSyncing}
+                        disabled={isAmazonSyncing || isSquareSyncing}
                         className="flex flex-1 sm:flex-none items-center justify-center gap-2 px-4 sm:px-5 py-2.5 bg-[#FF9900] text-white font-bold rounded-xl hover:bg-[#e68a00] disabled:bg-[#ffcc80] transition-all shadow-lg shadow-orange-900/10 active:scale-95 whitespace-nowrap"
                     >
-                        <RefreshCw className={`w-5 h-5 ${isSyncing ? 'animate-spin' : ''}`} />
-                        {isSyncing ? 'Amazon同期中' : 'Amazon同期'}
+                        <RefreshCw className={`w-5 h-5 ${isAmazonSyncing ? 'animate-spin' : ''}`} />
+                        {isAmazonSyncing ? 'Amazon同期中' : 'Amazon同期'}
                     </button>
 
                     <Link
@@ -435,19 +442,19 @@ export default function InventoryPage() {
                 {/* Inventory List */}
                 <div className="lg:col-span-2 space-y-6">
                     <div className="bg-white rounded-3xl border border-slate-200/60 shadow-sm overflow-hidden">
-                        <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                        <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/50">
                             <h2 className="font-black text-slate-900 flex items-center gap-2">
                                 <Package className="w-5 h-5 text-slate-400" />
                                 {viewType === 'global' ? '在庫一覧' : viewType === 'store' ? '店舗在庫一覧' : '納品判断シート'}
                             </h2>
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
                                 {(viewType === 'store' || viewType === 'delivery') && (
-                                    <div className="relative group">
+                                    <div className="relative group w-full sm:w-auto">
                                         <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#1e3a8a] transition-colors" />
                                         <select
                                             value={selectedStoreId}
                                             onChange={(e) => setSelectedStoreId(e.target.value)}
-                                            className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none appearance-none cursor-pointer hover:bg-slate-50 min-w-[160px]"
+                                            className="w-full sm:w-auto pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none appearance-none cursor-pointer hover:bg-slate-50 min-w-[160px]"
                                         >
                                             <option value="">店舗を選択</option>
                                             {retailStores.filter(s => !s.isTrashed && s.type === 'A').map(store => (
@@ -458,12 +465,12 @@ export default function InventoryPage() {
                                 )}
                                 {viewType === 'global' && (
                                     <>
-                                        <div className="relative group">
+                                        <div className="relative group flex-1 sm:flex-initial">
                                             <Filter className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#1e3a8a] transition-colors" />
                                             <select
                                                 value={selectedSupplierId}
                                                 onChange={(e) => setSelectedSupplierId(e.target.value)}
-                                                className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none appearance-none cursor-pointer hover:bg-slate-50"
+                                                className="w-full sm:w-auto pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none appearance-none cursor-pointer hover:bg-slate-50"
                                             >
                                                 <option value="all">すべての仕入先</option>
                                                 {suppliers.filter(s => !s.isTrashed).map(supplier => (
@@ -471,14 +478,14 @@ export default function InventoryPage() {
                                                 ))}
                                             </select>
                                         </div>
-                                        <div className="relative group">
+                                        <div className="relative group flex-1 sm:flex-initial">
                                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-[#1e3a8a] transition-colors" />
                                             <input
                                                 type="text"
                                                 placeholder="商品名・SKUで検索"
                                                 value={searchTerm}
                                                 onChange={(e) => setSearchTerm(e.target.value)}
-                                                className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none w-64"
+                                                className="pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500/20 focus:border-[#1e3a8a] transition-all outline-none w-full sm:w-64"
                                             />
                                         </div>
                                     </>
@@ -490,27 +497,35 @@ export default function InventoryPage() {
                                 <thead className="bg-slate-50/50 text-[10px] font-black text-slate-400 uppercase tracking-widest border-b border-slate-100">
                                     <tr>
                                         <th
-                                            className="px-6 py-4 cursor-pointer hover:bg-slate-100/50 transition-colors group"
-                                            onClick={() => handleSort('name')}
+                                            aria-sort={sortConfig?.key === 'name' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                                            className="p-0"
                                         >
-                                            <div className="flex items-center gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSort('name')}
+                                                className="w-full px-6 py-4 flex items-center gap-1 hover:bg-slate-100/50 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                                            >
                                                 商品名
                                                 {sortConfig?.key === 'name' ? (
                                                     sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3 text-[#1e3a8a]" /> : <ChevronDown className="w-3 h-3 text-[#1e3a8a]" />
-                                                ) : <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                                            </div>
+                                                ) : <ArrowUpDown className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />}
+                                            </button>
                                         </th>
                                         <th className="px-6 py-4">仕入先</th>
                                         <th
-                                            className="px-6 py-4 text-right cursor-pointer hover:bg-slate-100/50 transition-colors group"
-                                            onClick={() => handleSort('stock')}
+                                            aria-sort={sortConfig?.key === 'stock' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                                            className="p-0 text-right"
                                         >
-                                            <div className="flex items-center justify-end gap-1">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSort('stock')}
+                                                className="w-full px-6 py-4 flex items-center justify-end gap-1 hover:bg-slate-100/50 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                                            >
                                                 現在庫
                                                 {sortConfig?.key === 'stock' ? (
                                                     sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3 text-[#1e3a8a]" /> : <ChevronDown className="w-3 h-3 text-[#1e3a8a]" />
-                                                ) : <ArrowUpDown className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />}
-                                            </div>
+                                                ) : <ArrowUpDown className="w-3 h-3 opacity-40 group-hover:opacity-100 transition-opacity" />}
+                                            </button>
                                         </th>
                                         <th className="px-6 py-4 text-right">
                                             {viewType === 'delivery' ? '売上推移 (週)' : 'アラート閾値'}
@@ -701,6 +716,13 @@ export default function InventoryPage() {
                                             });
                                         })()
                                     )}
+                                    {viewType === 'global' && filteredProducts.length === 0 && (
+                                        <tr>
+                                            <td colSpan={6} className="px-6 py-20 text-center text-slate-400 font-bold">
+                                                条件に一致する商品がありません
+                                            </td>
+                                        </tr>
+                                    )}
                                     {(viewType === 'store' || viewType === 'delivery') && !selectedStoreId && (
                                         <tr>
                                             <td colSpan={6} className="px-6 py-20 text-center text-slate-400 font-bold">
@@ -730,7 +752,12 @@ export default function InventoryPage() {
                                 </div>
                             ) : (
                                 recentMovements.map((move) => (
-                                    <div key={move.id} className="p-4 hover:bg-slate-50 transition-colors cursor-pointer">
+                                    <button
+                                        key={move.id}
+                                        type="button"
+                                        onClick={() => setHistoryProductId(move.productId)}
+                                        className="w-full text-left p-4 hover:bg-slate-50 transition-colors cursor-pointer"
+                                    >
                                         <div className="flex items-start justify-between">
                                             <div className="space-y-1">
                                                 <div className="text-xs font-bold text-slate-900 line-clamp-1">{move.productName}</div>
@@ -752,7 +779,7 @@ export default function InventoryPage() {
                                                 {move.quantity}
                                             </div>
                                         </div>
-                                    </div>
+                                    </button>
                                 ))
                             )}
                         </div>
@@ -779,6 +806,7 @@ export default function InventoryPage() {
 }
 
 function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: string; productId: string; productName: string; currentStock: number }; onClose: () => void }) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen: true, onClose });
     const { updateStoreStock } = useStore();
     const [qty, setQty] = useState<number>(0);
     const [inputType, setInputType] = useState<'diff' | 'absolute'>('diff');
@@ -804,7 +832,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
 
     return (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="店舗在庫の調整" className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden animate-in fade-in zoom-in duration-200">
                 <div className="p-6 bg-[#1e3a8a] text-white flex items-center justify-between">
                     <div>
                         <h3 className="text-xl font-black">在庫調整</h3>
@@ -902,6 +930,7 @@ function StoreStockAdjustmentModal({ target, onClose }: { target: { storeId: str
 }
 
 function ProductHistoryModal({ productId, onClose }: { productId: string; onClose: () => void }) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen: true, onClose });
     const { products, stockMovements, stockConversions, compositeProductions, issuedDocuments, dailyReports, purchases, sales, inventoryAudits } = useStore();
     const product = products.find(p => p.id === productId);
     const currentStock = product?.stock || 0;
@@ -968,7 +997,7 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
 
     return (
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[85vh]">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="在庫移動・変換履歴" className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200 flex flex-col max-h-[85vh]">
                 <div className="p-6 bg-slate-900 text-white flex items-center justify-between gap-4 shrink-0">
                     <div className="min-w-0">
                         <div className="flex items-center gap-2">
@@ -982,8 +1011,8 @@ function ProductHistoryModal({ productId, onClose }: { productId: string; onClos
                             </span>
                         </div>
                     </div>
-                    <button onClick={onClose} className="p-2 hover:bg-white/10 rounded-xl transition-colors shrink-0">
-                        <X className="w-6 h-6" />
+                    <button type="button" onClick={onClose} aria-label="履歴モーダルを閉じる" className="p-2 hover:bg-white/10 rounded-xl transition-colors shrink-0">
+                        <X className="w-6 h-6" aria-hidden="true" />
                     </button>
                 </div>
 

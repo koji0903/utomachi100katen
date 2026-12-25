@@ -270,9 +270,10 @@ export function RetailStoreModal({ isOpen, onClose, initialData }: RetailStoreMo
                                         <button
                                             type="button"
                                             onClick={() => removeImage(i)}
-                                            className="absolute top-1.5 right-1.5 w-6 h-6 bg-black/50 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                            aria-label={`店舗写真 ${i + 1} を削除`}
+                                            className="absolute top-1.5 right-1.5 w-6 h-6 bg-black/70 text-white rounded-full flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity"
                                         >
-                                            <X className="w-3.5 h-3.5" />
+                                            <X className="w-3.5 h-3.5" aria-hidden="true" />
                                         </button>
                                     </div>
                                 ))}

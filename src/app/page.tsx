@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import {
     LayoutDashboard,
     BarChart3,
@@ -30,7 +31,17 @@ import { useStore, type Activity } from "@/lib/store";
 import { CalendarView } from "@/components/CalendarView";
 import { SeasonalAlarm } from "@/components/SeasonalAlarm";
 import { ReportSummaryCard } from "@/components/ReportSummaryCard";
-import { ExecutiveSalesCockpit } from "@/components/ExecutiveSalesCockpit";
+const ExecutiveSalesCockpit = dynamic(
+    () => import("@/components/ExecutiveSalesCockpit").then((mod) => mod.ExecutiveSalesCockpit),
+    {
+        ssr: false,
+        loading: () => (
+            <div className="bg-white rounded-3xl border border-slate-200/70 p-8 text-center text-sm font-bold text-slate-400 animate-pulse">
+                経営コックピットを読み込み中...
+            </div>
+        ),
+    }
+);
 import { calculateDaysRemaining, getStockoutStatus, getProductStockBreakdown } from "@/lib/stockUtils";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
 

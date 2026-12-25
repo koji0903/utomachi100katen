@@ -3,6 +3,7 @@ import { z } from "zod";
 import nodemailer from "nodemailer";
 import { withAuth, parseJson, internalError, logError } from "@/lib/apiAuth";
 import { isRecipientAllowed } from "@/lib/emailWhitelist";
+import { isValidPdfBase64 } from "@/lib/safeUrl";
 
 const MAX_PDF_BYTES = 15 * 1024 * 1024;
 
@@ -34,6 +35,10 @@ export const POST = withAuth(async (req, ctx) => {
 
     if (pdfBase64.length > MAX_PDF_BYTES) {
         return NextResponse.json({ error: "Attachment too large" }, { status: 413 });
+    }
+
+    if (!isValidPdfBase64(pdfBase64)) {
+        return NextResponse.json({ error: "Invalid PDF attachment" }, { status: 400 });
     }
 
     if (!process.env.GMAIL_USER || !process.env.GMAIL_APP_PASSWORD) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Package, LayoutDashboard, ShoppingCart, Users, Settings, Tag, LogOut, Store, Truck, BarChart3, CreditCard, BarChart2, X, FileText, CloudSun, Archive, BookOpen, AlertCircle, Trash2, Building2, Mail, Sparkles, Printer, Receipt, Search, Clock, Coins, FileSpreadsheet } from "lucide-react";
@@ -72,6 +73,15 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
   const router = useRouter();
   const { logout } = useAuth();
 
+  useEffect(() => {
+    if (!isOpen || !onClose) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isOpen, onClose]);
+
   const handleLogout = async () => {
     if (await confirmDialog("ログアウトしてもよろしいですか？", { confirmLabel: "ログアウト" })) {
       try {
@@ -91,12 +101,12 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
   const sidebarContent = (
     <div className="flex h-full w-72 flex-col border-r border-slate-200/60 bg-white shadow-[1px_0_0_0_rgba(0,0,0,0.02)]">
       <div className="flex h-20 items-center justify-between px-8 border-b border-slate-100 shrink-0">
-        <h1 className="text-xl font-black text-[#1e3a8a] tracking-tighter flex items-center gap-2">
+        <span className="text-xl font-black text-[#1e3a8a] tracking-tighter flex items-center gap-2">
           <div className="w-8 h-8 bg-[#1e3a8a] rounded-lg flex items-center justify-center text-white shadow-lg shadow-blue-500/20">
             <Store className="w-5 h-5" />
           </div>
           ウトマチ百貨店
-        </h1>
+        </span>
         {/* Close button — mobile only */}
         {onClose && (
           <button
@@ -190,6 +200,10 @@ export function Sidebar({ isOpen = true, onClose, onSearchClick }: SidebarProps)
       />
       {/* Drawer panel */}
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="ナビゲーションメニュー"
+        inert={!isOpen}
         className={`lg:hidden print:hidden fixed inset-y-0 left-0 z-[70] flex flex-col transition-transform duration-500 cubic-bezier(0.4, 0, 0.2, 1) ${isOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         {sidebarContent}

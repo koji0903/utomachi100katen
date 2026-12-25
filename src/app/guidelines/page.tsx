@@ -8,6 +8,7 @@ import { useStore, BusinessManual } from "@/lib/store";
 import { GuidelineEditorModal } from "@/components/GuidelineEditorModal";
 import { showNotification } from "@/lib/notifications";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { toSafeHttpUrl, isTrustedStorageUrl } from "@/lib/safeUrl";
 
 export default function GuidelinesPage() {
     return <Suspense fallback={<div className="p-8">読み込み中...</div>}><GuidelinesPageContent /></Suspense>;
@@ -163,8 +164,10 @@ function GuidelinesPageContent() {
             return parts.flatMap((part, i) => {
                 const linkMatch = part.match(/\[([^\]]+)\]\(([^)]+)\)/);
                 if (linkMatch) {
+                    const safeHref = toSafeHttpUrl(linkMatch[2]);
+                    if (!safeHref) return <span key={`l-${i}`} className="text-slate-500">{linkMatch[1]}</span>;
                     return (
-                        <a key={`l-${i}`} href={linkMatch[2]} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-bold transition-colors">
+                        <a key={`l-${i}`} href={safeHref} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-bold transition-colors">
                             {linkMatch[1]}
                         </a>
                     );
@@ -338,7 +341,7 @@ function GuidelinesPageContent() {
                                                 社内関連書類（アーカイブ）
                                             </h4>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                                {attachedDocs.map((doc) => (
+                                                {attachedDocs.filter(doc => isTrustedStorageUrl(doc.fileUrl)).map((doc) => (
                                                     <a
                                                         key={doc.id}
                                                         href={doc.fileUrl}
@@ -370,10 +373,10 @@ function GuidelinesPageContent() {
                                                 関連リソース・外部リンク
                                             </h4>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                                {activeManual.links.map((link, idx) => (
+                                                {activeManual.links.filter(link => Boolean(toSafeHttpUrl(link.url))).map((link, idx) => (
                                                     <a
                                                         key={idx}
-                                                        href={link.url}
+                                                        href={toSafeHttpUrl(link.url)}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
                                                         className="flex items-center justify-between p-6 bg-slate-50 border border-slate-100 rounded-2xl group hover:bg-white hover:border-blue-200 hover:shadow-2xl hover:shadow-blue-500/10 transition-all duration-300"

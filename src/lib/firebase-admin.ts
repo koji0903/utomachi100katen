@@ -15,10 +15,11 @@ import { getStorage } from "firebase-admin/storage";
  */
 
 const isEmulator =
-    !!process.env.FIRESTORE_EMULATOR_HOST ||
-    !!process.env.FIREBASE_AUTH_EMULATOR_HOST ||
-    !!process.env.FIREBASE_STORAGE_EMULATOR_HOST ||
-    process.env.NEXT_PUBLIC_USE_EMULATOR === "true";
+    process.env.NODE_ENV !== "production" &&
+    (!!process.env.FIRESTORE_EMULATOR_HOST ||
+        !!process.env.FIREBASE_AUTH_EMULATOR_HOST ||
+        !!process.env.FIREBASE_STORAGE_EMULATOR_HOST ||
+        process.env.NEXT_PUBLIC_USE_EMULATOR === "true");
 
 const getProjectId = () => {
     const id = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || 

@@ -1,4 +1,6 @@
-import React, { useState, useRef, useEffect } from 'react';
+"use client";
+
+import React, { useState, useId, useRef, useEffect } from 'react';
 import { HelpCircle } from 'lucide-react';
 
 interface TooltipProps {
@@ -11,6 +13,28 @@ interface TooltipProps {
 
 export function Tooltip({ content, children, position = 'top', className = '', iconSize = 16 }: TooltipProps) {
     const [isVisible, setIsVisible] = useState(false);
+    const tooltipId = useId();
+    const wrapperRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (!isVisible) return;
+        const handleOutside = (e: MouseEvent | TouchEvent) => {
+            if (wrapperRef.current && !wrapperRef.current.contains(e.target as Node)) {
+                setIsVisible(false);
+            }
+        };
+        const handleEscape = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setIsVisible(false);
+        };
+        document.addEventListener('mousedown', handleOutside);
+        document.addEventListener('touchstart', handleOutside);
+        document.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleOutside);
+            document.removeEventListener('touchstart', handleOutside);
+            document.removeEventListener('keydown', handleEscape);
+        };
+    }, [isVisible]);
 
     const positionClasses = {
         top: 'bottom-full left-1/2 -translate-x-1/2 mb-2',
@@ -27,21 +51,37 @@ export function Tooltip({ content, children, position = 'top', className = '', i
     };
 
     return (
-        <div 
+        <div
+            ref={wrapperRef}
             className={`relative inline-flex items-center group transition-all duration-200 ${className}`}
             onMouseEnter={() => setIsVisible(true)}
             onMouseLeave={() => setIsVisible(false)}
             onFocus={() => setIsVisible(true)}
-            onBlur={() => setIsVisible(false)}
+            onBlur={(e) => {
+                if (!wrapperRef.current?.contains(e.relatedTarget as Node)) {
+                    setIsVisible(false);
+                }
+            }}
         >
             {children || (
-                <button type="button" className="text-slate-400 hover:text-slate-600 focus:outline-none transition-colors">
-                    <HelpCircle size={iconSize} />
+                <button
+                    type="button"
+                    aria-label="補足説明を表示"
+                    aria-expanded={isVisible}
+                    aria-describedby={isVisible ? tooltipId : undefined}
+                    onClick={() => setIsVisible(prev => !prev)}
+                    className="p-1 text-slate-400 hover:text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a8a] rounded-full transition-colors"
+                >
+                    <HelpCircle size={iconSize} aria-hidden="true" />
                 </button>
             )}
             
             {isVisible && (
-                <div className={`absolute z-[100] w-max max-w-[320px] p-2.5 text-xs font-medium text-white bg-slate-800 rounded-lg shadow-xl animate-in fade-in zoom-in-95 duration-150 ${positionClasses[position]}`}>
+                <div
+                    id={tooltipId}
+                    role="tooltip"
+                    className={`absolute z-[100] w-max max-w-[min(320px,calc(100vw-2rem))] p-2.5 text-xs font-medium text-white bg-slate-800 rounded-lg shadow-xl animate-in fade-in zoom-in-95 duration-150 ${positionClasses[position]}`}
+                >
                     {content}
                     <div className={`absolute w-0 h-0 border-[6px] ${arrowClasses[position]}`} />
                 </div>

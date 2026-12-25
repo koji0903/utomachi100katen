@@ -1,9 +1,9 @@
 // src/lib/expenseReportUtils.ts
 import { isOperatingExpense } from "@/lib/accountingConsistency";
 import { Expense } from "./types/expense";
-import jsPDF from "jspdf";
 
-export function generateExpensePDF(expenses: Expense[], period: string) {
+export async function generateExpensePDF(expenses: Expense[], period: string) {
+    const { default: jsPDF } = await import("jspdf");
     const doc = new jsPDF();
     const activeExpenses = expenses.filter(isOperatingExpense);
     
