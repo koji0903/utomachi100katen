@@ -8,7 +8,8 @@ import { useStore, BusinessManual } from "@/lib/store";
 import { GuidelineEditorModal } from "@/components/GuidelineEditorModal";
 import { showNotification } from "@/lib/notifications";
 import { confirmDialog } from "@/lib/confirmDialog";
-import { toSafeHttpUrl, isTrustedStorageUrl } from "@/lib/safeUrl";
+import { toSafeHttpUrl } from "@/lib/safeUrl";
+import { resolveStorageFileUrl } from "@/lib/storageSignedUrl";
 
 export default function GuidelinesPage() {
     return <Suspense fallback={<div className="p-8">読み込み中...</div>}><GuidelinesPageContent /></Suspense>;
@@ -341,13 +342,22 @@ function GuidelinesPageContent() {
                                                 社内関連書類（アーカイブ）
                                             </h4>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                                                {attachedDocs.filter(doc => isTrustedStorageUrl(doc.fileUrl)).map((doc) => (
-                                                    <a
+                                                {attachedDocs.map((doc) => (
+                                                    <button
                                                         key={doc.id}
-                                                        href={doc.fileUrl}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="flex items-center justify-between p-6 bg-slate-50 border border-slate-100 rounded-2xl group hover:bg-white hover:border-emerald-200 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300"
+                                                        type="button"
+                                                        onClick={async () => {
+                                                            const url = await resolveStorageFileUrl({
+                                                                storagePath: doc.storagePath,
+                                                                fileUrl: doc.fileUrl,
+                                                            });
+                                                            if (!url) {
+                                                                showNotification("書類URLを取得できませんでした。", "error");
+                                                                return;
+                                                            }
+                                                            window.open(url, "_blank", "noopener,noreferrer");
+                                                        }}
+                                                        className="w-full text-left flex items-center justify-between p-6 bg-slate-50 border border-slate-100 rounded-2xl group hover:bg-white hover:border-emerald-200 hover:shadow-2xl hover:shadow-emerald-500/10 transition-all duration-300"
                                                     >
                                                         <div className="flex items-center gap-5">
                                                             <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center text-emerald-600 shadow-sm transition-all group-hover:scale-110 group-hover:rotate-3 group-hover:bg-emerald-600 group-hover:text-white">
@@ -359,7 +369,7 @@ function GuidelinesPageContent() {
                                                             </div>
                                                         </div>
                                                         <ArrowRightCircle className="w-5 h-5 text-slate-300 opacity-0 group-hover:opacity-100 group-hover:text-emerald-600 transition-all -translate-x-4 group-hover:translate-x-0" />
-                                                    </a>
+                                                    </button>
                                                 ))}
                                             </div>
                                         </div>

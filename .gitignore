@@ -59,3 +59,8 @@ storage-debug.log*
 
 # Test coverage
 /coverage/
+
+# Ad-hoc scratch / verification scripts (本番ID・個人情報混入防止)
+/scratch/
+/test-*.js
+/test_*.js

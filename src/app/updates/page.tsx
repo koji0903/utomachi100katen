@@ -110,11 +110,25 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.38.0 */}
+                    {/* v1.39.0 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">RBAC権限分離・証憑の短命署名URL化・セキュリティ最終強化（Phase 4）</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li><strong>RBAC権限分離とFirestoreルール厳格化</strong>：Firebase Custom Claims（<code>role: admin / staff</code>）管理スクリプトとクライアントロール認識を導入。自社設定・自動レポート設定の変更および会計・在庫監査系11コレクションの物理削除を管理者限定とし、<code>sync_locks</code> 参照遮断、<code>activities</code> / <code>sync_logs</code> のなりすまし・日時偽装防止、商品価格の非負検証を追加。</li>
+                                <li><strong>証憑ファイルの短命Signed URL化</strong>：認証付き Signed URL 発行 API（<code>/api/storage/signed-url</code>・10分有効）を新設し、スキャン書類保管の新規アップロードで永続無認証トークン URL を発行しないプライベート保存へ移行（既存データとも後方互換）。</li>
+                                <li><strong>API・ヘッダー・リポジトリ衛生の強化</strong>：Square Proxy API の <code>locationId</code> 店舗マスタ照合、デフォルト通知先メールアドレスの環境変数化、HSTS セキュリティヘッダー追加、および Git 追跡下の検証用 <code>scratch/</code>・テストスクリプトの削除と <code>.gitignore</code> 整備を実施。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.38.0 */}
+                    <div className="relative opacity-60">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-200 border-4 border-white" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.38.0 - 2026.12.25</div>
                             <h3 className="font-bold text-slate-800 mb-2">セキュリティ・コスト・パフォーマンス・UI/a11yの総合改善（Phase 1〜3）</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li><strong>セキュリティ強化</strong>：ファイルURLのオリジン・スキーム検証、印刷用PDFのContent-Type強制、メール添付PDFのマジックバイト検証、失効済みFirebase IDトークンの即時拒否、Amazon商品ID・SKU予約ID・Shopify Webhookトピック検証、本番環境Emulator誤接続ガードを追加。</li>

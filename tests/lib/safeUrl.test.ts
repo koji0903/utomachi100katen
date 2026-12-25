@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSafeHttpUrl, isTrustedStorageUrl, isValidPdfBase64, toSafeHttpUrl } from "@/lib/safeUrl";
+import { isAllowedStoragePath, isSafeHttpUrl, isTrustedStorageUrl, isValidPdfBase64, toSafeHttpUrl } from "@/lib/safeUrl";
 
 describe("safeUrl", () => {
     it("http/https URL のみ安全と判定し、javascript: や data: を拒否する", () => {
@@ -31,5 +31,16 @@ describe("safeUrl", () => {
         expect(isValidPdfBase64(htmlPayload)).toBe(false);
         expect(isValidPdfBase64("not-valid-base64!!!")).toBe(false);
         expect(isValidPdfBase64("")).toBe(false);
+    });
+
+    it("許可されたストレージパスのみ受理し、パストラバーサルや未許可フォルダを拒否する", () => {
+        expect(isAllowedStoragePath("print-archives/1700000000_doc.pdf")).toBe(true);
+        expect(isAllowedStoragePath("invoices/2026/inv-001.pdf")).toBe(true);
+        expect(isAllowedStoragePath("reports/activity/photo.jpg")).toBe(true);
+        expect(isAllowedStoragePath("print-archives/../secrets/key.json")).toBe(false);
+        expect(isAllowedStoragePath("/print-archives/doc.pdf")).toBe(false);
+        expect(isAllowedStoragePath("unknown-folder/doc.pdf")).toBe(false);
+        expect(isAllowedStoragePath("print-archives")).toBe(false);
+        expect(isAllowedStoragePath("")).toBe(false);
     });
 });

@@ -5,34 +5,36 @@ rules_version = '2';
 // ===============================================================
 //
 // 本アプリは Firebase Authentication でログインする社内スタッフ・事務員向けの
-// 統合業務管理ツールです（現時点では Firebase Custom Claims 未導入のため、
-// 認証済みスタッフ `request.auth != null` を基本アクセス境界とします）。
+// 統合業務管理ツールです。Firebase Auth Custom Claims (`role: 'admin'`) による
+// RBAC（管理者 / 一般スタッフ）を導入し、権限に応じたアクセス制御を行います。
 //
-// 1. サーバー専用コレクション（Admin SDK のみ書き込み、クライアント書き込み禁止）:
-//    - sync_locks/{docId}          : 同期処理の排他ロック
-//    - amazon_sku_mappings/{docId} : Amazon SKU マッピング（/api/amazon/mappings 経由）
+// 1. サーバー専用コレクション（Admin SDK のみアクセス）:
+//    - sync_locks/{docId}          : 同期処理の排他ロック（クライアント読み書き完全禁止）
+//    - amazon_sku_mappings/{docId} : Amazon SKU マッピング（読み取りのみ許可、書き込み禁止）
 //
-// 2. 監査証跡・追記専用コレクション（クライアントからの改ざん・削除を禁止）:
-//    - sync_logs/{docId}           : 外部連携同期ログ（Amazon/Shopify は Admin SDK、Square はクライアントから追記）
-//    - activities/{docId}          : 社内操作ログ（追記のみ）
+// 2. 監査証跡・追記専用コレクション（クライアントからの改ざん・削除・なりすまし・日時偽装を禁止）:
+//    - sync_logs/{docId}           : 外部連携同期ログ（Amazon/Shopify は Admin SDK、クライアントからは type == 'Square' かつ timestamp == request.time の追記のみ）
+//    - activities/{docId}          : 社内操作ログ（createdAt == request.time かつ userId は自分自身または未設定/null の追記のみ）
 //
 // 3. 気象データキャッシュ（削除禁止、厳格なスキーマ検証付き）:
 //    - daily_weather/{docId}       : 店舗別日次気象データ（Cron Admin SDK + 日報/売上入力画面からの自動キャッシュ保存）
 //
-// 4. 設定コレクション（削除禁止）:
+// 4. 重要設定コレクション（読み取りは認証済みスタッフ、更新は管理者のみ、削除禁止）:
 //    - settings/{docId}            : 自動レポート設定等（auto_report）
 //    - company_settings/{docId}    : 自社情報・口座・通知先設定（main）
 //
-// 5. 通常業務コレクション（認証済みスタッフの読み書き＋フィールド数・型・サイズ検証による DoS 対策）:
-//    - brands, suppliers, products, retailStores, inbound_shipments, sales,
-//      payment_records, daily_reports, issued_documents, invoice_payments,
-//      transactions, transaction_items, spot_recipients, business_challenges,
-//      stock_conversions, trash, stock_movements, inventory_audits,
-//      store_stocks, store_stock_movements, print_archives, expenses,
-//      business_manuals, seasonal_tasks, promotion_events,
-//      composite_productions, workLogs, fixedCosts, mqSummaries
+// 5. 会計・在庫監査系コレクション（読み書き・論理削除は認証済みスタッフ、物理削除は管理者のみ）:
+//    - sales, transactions, transaction_items, payment_records,
+//      issued_documents, invoice_payments, expenses, stock_movements,
+//      store_stock_movements, inventory_audits, print_archives
 //
-// 6. デフォルト拒否:
+// 6. その他マスター・通常業務コレクション（認証済みスタッフの読み書き＋フィールド数・型・サイズ検証による DoS 対策）:
+//    - brands, suppliers, products（costPrice/sellingPrice 非負検証）, retailStores,
+//      inbound_shipments, daily_reports, spot_recipients, business_challenges,
+//      stock_conversions, trash, store_stocks, business_manuals, seasonal_tasks,
+//      promotion_events, composite_productions, workLogs, fixedCosts, mqSummaries
+//
+// 7. デフォルト拒否:
 //    - 上記以外の未定義コレクション・サブコレクションはすべて読み書き拒否。
 // ===============================================================
 
@@ -46,6 +48,13 @@ service cloud.firestore {
     // ユーザーが認証済みであることを確認
     function isAuthenticated() {
       return request.auth != null;
+    }
+
+    // ユーザーが管理者（Custom Claims: role == 'admin'）であることを確認
+    function isAdmin() {
+      return isAuthenticated() &&
+             ('role' in request.auth.token) &&
+             request.auth.token.role == 'admin';
     }
 
     // ドキュメントのフィールド数が安全な上限以内であることを確認（DoS 防止）
@@ -78,6 +87,13 @@ service cloud.firestore {
       return !(field in data) ||
              data[field] == null ||
              data[field] is number;
+    }
+
+    // オプショナル非負数値フィールドの検証（未設定または null を許容）
+    function isOptionalNonNegativeNumber(data, field) {
+      return !(field in data) ||
+             data[field] == null ||
+             (data[field] is number && data[field] >= 0);
     }
 
     // オプショナル真偽値フィールドの検証（未設定または null を許容）
@@ -117,8 +133,8 @@ service cloud.firestore {
     // 商品マスターバリデータ（最大約60フィールドのため上限100を確保）
     function isValidProduct(data) {
       return isValidBusinessDoc(data, 100) &&
-             isOptionalNumber(data, 'costPrice') &&
-             isOptionalNumber(data, 'sellingPrice') &&
+             isOptionalNonNegativeNumber(data, 'costPrice') &&
+             isOptionalNonNegativeNumber(data, 'sellingPrice') &&
              isOptionalNumber(data, 'stock') &&
              isOptionalList(data, 'storePrices', 200) &&
              isOptionalList(data, 'storeWholesalePrices', 200) &&
@@ -192,12 +208,11 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 1. サーバー専用コレクション（Admin SDK のみ書き込み可能）
+    // 1. サーバー専用コレクション（Admin SDK のみアクセス / 書き込み）
     // ===============================================================
 
     match /sync_locks/{docId} {
-      allow read: if isAuthenticated();
-      allow write: if false;
+      allow read, write: if false;
     }
 
     match /amazon_sku_mappings/{docId} {
@@ -206,20 +221,30 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 2. 監査証跡・ログコレクション（改ざん・削除禁止）
+    // 2. 監査証跡・ログコレクション（改ざん・削除・なりすまし・日時偽装禁止）
     // ===============================================================
 
-    // sync_logs: Amazon/Shopify は Admin SDK 経由。Square 同期クライアントが追記するため create のみ厳格検証付きで許可。
+    // sync_logs: Amazon/Shopify は Admin SDK 経由。クライアントからは Square 同期かつサーバー時刻の追記のみ許可。
     match /sync_logs/{docId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidSyncLog(request.resource.data);
+      allow create: if isAuthenticated() &&
+                       isValidSyncLog(request.resource.data) &&
+                       request.resource.data.type == 'Square' &&
+                       ('timestamp' in request.resource.data) &&
+                       request.resource.data.timestamp == request.time;
       allow update, delete: if false;
     }
 
-    // activities: 操作履歴は追記専用（改ざん・削除不可）
+    // activities: 操作履歴は追記専用（サーバー時刻かつ userId なりすまし禁止、改ざん・削除不可）
     match /activities/{docId} {
       allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && isValidActivity(request.resource.data);
+      allow create: if isAuthenticated() &&
+                       isValidActivity(request.resource.data) &&
+                       ('createdAt' in request.resource.data) &&
+                       request.resource.data.createdAt == request.time &&
+                       (!('userId' in request.resource.data) ||
+                        request.resource.data.userId == null ||
+                        request.resource.data.userId == request.auth.uid);
       allow update, delete: if false;
     }
 
@@ -267,13 +292,13 @@ service cloud.firestore {
     match /sales/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /payment_records/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /daily_reports/{docId} {
@@ -285,25 +310,25 @@ service cloud.firestore {
     match /issued_documents/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /invoice_payments/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /transactions/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /transaction_items/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /spot_recipients/{docId} {
@@ -333,13 +358,13 @@ service cloud.firestore {
     match /stock_movements/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /inventory_audits/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /store_stocks/{docId} {
@@ -351,19 +376,19 @@ service cloud.firestore {
     match /store_stock_movements/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /print_archives/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /expenses/{docId} {
       allow read: if isAuthenticated();
       allow create, update: if isAuthenticated() && isValidBusinessDoc(request.resource.data, 100);
-      allow delete: if isAuthenticated();
+      allow delete: if isAdmin();
     }
 
     match /business_manuals/{docId} {
@@ -410,18 +435,18 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // 4. 設定ドキュメント（削除禁止）
+    // 4. 設定ドキュメント（更新は管理者のみ、削除禁止）
     // ===============================================================
 
     match /settings/{docId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated() && isValidSettings(request.resource.data);
+      allow create, update: if isAdmin() && isValidSettings(request.resource.data);
       allow delete: if false;
     }
 
     match /company_settings/{docId} {
       allow read: if isAuthenticated();
-      allow create, update: if isAuthenticated() && isValidCompanySettings(request.resource.data);
+      allow create, update: if isAdmin() && isValidCompanySettings(request.resource.data);
       allow delete: if false;
     }
 

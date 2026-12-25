@@ -48,6 +48,7 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
             const formData = new FormData();
             formData.append("file", file);
             formData.append("folderPath", "print-archives");
+            formData.append("privateMode", "true");
 
             const response = await apiFetch("/api/upload", {
                 method: "POST",
@@ -60,12 +61,12 @@ export function UploadModal({ isOpen, onClose }: UploadModalProps) {
                 throw new Error(result.error || "アップロードに失敗しました。");
             }
 
-            const { url, storagePath } = result;
+            const { storagePath } = result;
 
             await addPrintArchive({
                 title,
                 fileName: file.name,
-                fileUrl: url,
+                fileUrl: "",
                 storagePath: storagePath, 
                 category,
                 memo,
