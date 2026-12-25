@@ -19,7 +19,11 @@ export const POST = withAuth(async (req, ctx) => {
     try {
         const encoded = encodeURIComponent(address);
         const gsiUrl = `https://msearch.gsi.go.jp/address-search/AddressSearch?q=${encoded}`;
-        const gsiRes = await fetch(gsiUrl, { headers: { Accept: "application/json" } });
+        const gsiRes = await fetch(gsiUrl, {
+            headers: { Accept: "application/json" },
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+        });
 
         if (gsiRes.ok) {
             const gsiData = await gsiRes.json();
@@ -37,7 +41,10 @@ export const POST = withAuth(async (req, ctx) => {
         try {
             const encoded = encodeURIComponent(address);
             const owmUrl = `https://api.openweathermap.org/geo/1.0/direct?q=${encoded}&limit=1&appid=${apiKey}`;
-            const owmRes = await fetch(owmUrl);
+            const owmRes = await fetch(owmUrl, {
+                cache: "no-store",
+                signal: AbortSignal.timeout(8000),
+            });
             if (owmRes.ok) {
                 const owmData = await owmRes.json();
                 if (Array.isArray(owmData) && owmData.length > 0) {

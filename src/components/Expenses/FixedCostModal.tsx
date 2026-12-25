@@ -177,7 +177,7 @@ export function FixedCostModal({ isOpen, onClose, defaultPeriod }: FixedCostModa
                 </div>
 
                 {/* Table Area */}
-                <div className="flex-1 overflow-y-auto p-8 custom-scrollbar">
+                <div className="flex-1 overflow-auto p-4 sm:p-8 custom-scrollbar">
                     <table className="w-full text-left text-sm border-collapse">
                         <thead>
                             <tr className="border-b border-slate-100 text-[10px] font-black text-slate-400 uppercase tracking-widest bg-slate-50/20">

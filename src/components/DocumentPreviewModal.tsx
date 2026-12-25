@@ -11,6 +11,7 @@ import { InvoicePaymentModal } from "./InvoicePaymentModal";
 import { X, Download, Printer, Loader2, Sparkles, FileText, Receipt, CreditCard, Save } from "lucide-react";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
 import { showNotification } from "@/lib/notifications";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 // ─── Brand token ─────────────────────────────────────────────────────────
 const BRAND = "#b27f79";
@@ -78,6 +79,7 @@ export function DocumentPreviewModal({
     onIssued,
     onClose,
 }: DocumentPreviewModalProps) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen: true, onClose });
     const { companySettings, sales, products, retailStores, purchases, suppliers, isLoaded, spotRecipients, invoicePayments, issuedDocuments, generateDocNumber, saveIssuedDocument, updateIssuedDocument } = useStore();
     
     // Internal state to allow switching types within the modal
@@ -403,10 +405,10 @@ export function DocumentPreviewModal({
     // ─ Render ──────────────────────────────────────────────────────
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-2 sm:p-4 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl flex flex-col overflow-hidden max-h-[96vh]">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="帳票プレビュー" className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl flex flex-col overflow-hidden max-h-[96vh]">
 
                 {/* Modal Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-4 border-b border-slate-100 shrink-0">
                     <div className="flex items-center gap-2.5">
                         <div className="p-2 rounded-lg" style={{ backgroundColor: BRAND_LIGHT }}>
                             {isPaymentSummary ? <FileText className="w-5 h-5" style={{ color: BRAND }} /> : <Receipt className="w-5 h-5" style={{ color: BRAND }} />}
@@ -435,8 +437,8 @@ export function DocumentPreviewModal({
                                 {targetDoc.status === 'draft' ? '発行して保存' : 'PDFを保存'}
                             </button>
                         )}
-                        <button onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-500">
-                            <X className="w-5 h-5" />
+                        <button type="button" onClick={onClose} aria-label="プレビューを閉じる" className="p-2 rounded-lg hover:bg-slate-100 transition-colors text-slate-500">
+                            <X className="w-5 h-5" aria-hidden="true" />
                         </button>
                     </div>
                 </div>

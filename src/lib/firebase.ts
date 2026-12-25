@@ -34,6 +34,7 @@ export const storage = getStorage(app);
 // 本番・Preview(staging) では環境変数未設定のためこの分岐は実行されない。
 const shouldUseEmulator =
     typeof window !== "undefined" &&
+    process.env.NODE_ENV !== "production" &&
     process.env.NEXT_PUBLIC_USE_EMULATOR === "true";
 
 // HMR で二重接続されないよう、接続済みフラグを globalThis に保持する

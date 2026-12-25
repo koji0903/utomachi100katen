@@ -34,6 +34,7 @@ const getTimestampString = (val: any): string => {
 
 export default function OrdersPage() {
     const { 
+        isLoaded,
         unifiedSales = [], 
         products = [], 
         retailStores = [], 
@@ -192,6 +193,10 @@ export default function OrdersPage() {
             setIsSavingMq(false);
         }
     };
+
+    if (!isLoaded) {
+        return <div role="status" className="p-4 sm:p-8 text-slate-500 animate-pulse">注文データを読み込み中...</div>;
+    }
 
     return (
         <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-8 animate-in fade-in duration-300">

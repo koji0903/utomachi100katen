@@ -5,7 +5,10 @@ import { useState, useMemo } from "react";
 import { Plus, Search, Filter, Edit2, Trash2, Image as ImageIcon, Store, Box, HelpCircle, Sparkles, AlertTriangle, History, ArrowUpDown, ChevronUp, ChevronDown, RotateCcw, RefreshCw, User, Layers, Link2 } from "lucide-react";
 import { useStore, Product } from "@/lib/store";
 import { ProductModal } from "@/components/ProductModal";
-import { BrandingHub } from "@/components/BrandingHub";
+const BrandingHub = dynamic(
+  () => import("@/components/BrandingHub").then((mod) => mod.BrandingHub),
+  { ssr: false }
+);
 import { AmazonMappingModal } from "@/components/AmazonMappingModal";
 import { showNotification } from "@/lib/notifications";
 import { apiFetch, checkIsDemoMode } from "@/lib/apiClient";
@@ -13,6 +16,7 @@ import { calculateDaysRemaining, getStockoutStatus } from "@/lib/stockUtils";
 import { convertToCSV, parseCSV, productNumbers, downloadCSV } from "@/lib/csvUtils";
 import { useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { japanDate } from "@/lib/businessDate";
 import { confirmDialog } from "@/lib/confirmDialog";
 
@@ -27,6 +31,8 @@ export default function ProductsPage() {
   const [sortConfig, setSortConfig] = useState<{ key: string; direction: 'asc' | 'desc' } | null>(null);
   const [showTrash, setShowTrash] = useState(false);
   const [isAmazonMappingOpen, setIsAmazonMappingOpen] = useState(false);
+  const [isAmazonSyncing, setIsAmazonSyncing] = useState(false);
+  const [isImportingCsv, setIsImportingCsv] = useState(false);
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -156,9 +162,13 @@ export default function ProductsPage() {
     }
 
     const reader = new FileReader();
+    setIsImportingCsv(true);
     reader.onload = async (event) => {
       const text = event.target?.result as string;
-      if (!text) return;
+      if (!text) {
+        setIsImportingCsv(false);
+        return;
+      }
 
       let updatedCount = 0;
       let addedCount = 0;
@@ -214,7 +224,13 @@ export default function ProductsPage() {
       } catch (err) {
         console.error("CSV Import error:", err);
         showNotification(`取込中断（更新済み ${updatedCount}件、新規登録済み ${addedCount}件）。${err instanceof Error ? err.message : "CSVの形式を確認してください。"}`, "error");
+      } finally {
+        setIsImportingCsv(false);
       }
+    };
+    reader.onerror = () => {
+      setIsImportingCsv(false);
+      showNotification("CSVファイルの読み込みに失敗しました。", "error");
     };
     reader.readAsText(file);
     e.target.value = ""; // Reset input
@@ -292,7 +308,7 @@ export default function ProductsPage() {
 
         <div className="flex flex-wrap items-center gap-3 lg:justify-end w-full lg:w-auto">
           {/* Data Actions Group */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100/50 border border-slate-200 rounded-2xl">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/50 border border-slate-200 rounded-2xl">
             <button
               onClick={() => setShowTrash(!showTrash)}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl font-bold transition-all text-xs border ${showTrash ? 'bg-amber-100 text-amber-700 border-amber-200 shadow-inner' : 'bg-transparent text-slate-400 border-transparent hover:bg-white hover:text-slate-600'}`}
@@ -310,11 +326,12 @@ export default function ProductsPage() {
               エクスポート
             </button>
             <button
+              disabled={isImportingCsv}
               onClick={() => fileInputRef.current?.click()}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-white hover:text-slate-800 transition-all border border-transparent hover:border-slate-200 hover:shadow-sm"
+              className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold text-slate-500 hover:bg-white hover:text-slate-800 disabled:opacity-50 transition-all border border-transparent hover:border-slate-200 hover:shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
-              インポート
+              {isImportingCsv ? "取込中..." : "インポート"}
             </button>
           </div>
 
@@ -327,10 +344,13 @@ export default function ProductsPage() {
           />
 
           {/* Sync & Settings Group */}
-          <div className="flex items-center gap-1.5 p-1 bg-slate-100/50 border border-slate-200 rounded-2xl">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 bg-slate-100/50 border border-slate-200 rounded-2xl">
             <button
+              disabled={isAmazonSyncing}
               onClick={async () => {
+                if (isAmazonSyncing) return;
                 if (!await confirmDialog("Amazonとの同期を開始しますか？", { confirmLabel: "同期する" })) return;
+                setIsAmazonSyncing(true);
                 try {
                   showNotification("Amazonと同期中...");
                   const res = await apiFetch("/api/amazon/sync", { method: "POST" });
@@ -346,12 +366,14 @@ export default function ProductsPage() {
                   } else {
                     showNotification("同期に失敗しました。", "error");
                   }
+                } finally {
+                  setIsAmazonSyncing(false);
                 }
               }}
-              className="flex items-center gap-2 bg-transparent text-amber-600/80 hover:bg-white hover:text-amber-700 px-4 py-2 rounded-xl border border-transparent hover:border-amber-100 transition-all shadow-sm font-bold text-xs"
+              className="flex items-center gap-2 bg-transparent text-amber-600/80 hover:bg-white hover:text-amber-700 disabled:opacity-50 px-4 py-2 rounded-xl border border-transparent hover:border-amber-100 transition-all shadow-sm font-bold text-xs"
             >
-              <RefreshCw className="w-3.5 h-3.5" />
-              Amazon同期
+              <RefreshCw className={`w-3.5 h-3.5 ${isAmazonSyncing ? "animate-spin" : ""}`} />
+              {isAmazonSyncing ? "同期中..." : "Amazon同期"}
             </button>
             <button
               onClick={() => setIsAmazonMappingOpen(true)}
@@ -472,52 +494,76 @@ export default function ProductsPage() {
             <thead>
               <tr className="border-b border-slate-200 text-slate-500 text-sm bg-white">
                 <th
-                  className="p-5 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('name')}
+                  aria-sort={sortConfig?.key === 'name' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold whitespace-nowrap"
                 >
-                  <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('name')}
+                    className="w-full p-5 flex items-center gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     商品名 {getSortIcon('name')}
-                  </div>
+                  </button>
                 </th>
                 <th
-                  className="p-5 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('brand')}
+                  aria-sort={sortConfig?.key === 'brand' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold whitespace-nowrap"
                 >
-                  <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('brand')}
+                    className="w-full p-5 flex items-center gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     ブランド {getSortIcon('brand')}
-                  </div>
+                  </button>
                 </th>
                 <th
-                  className="p-5 font-semibold whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('supplier')}
+                  aria-sort={sortConfig?.key === 'supplier' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold whitespace-nowrap"
                 >
-                  <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('supplier')}
+                    className="w-full p-5 flex items-center gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     仕入先 {getSortIcon('supplier')}
-                  </div>
+                  </button>
                 </th>
                 <th
-                  className="p-5 font-semibold text-right whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('price')}
+                  aria-sort={sortConfig?.key === 'price' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold text-right whitespace-nowrap"
                 >
-                  <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('price')}
+                    className="w-full p-5 flex items-center justify-end gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     価格 (税込) {getSortIcon('price')}
-                  </div>
+                  </button>
                 </th>
                 <th
-                  className="p-5 font-semibold text-center whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('tax')}
+                  aria-sort={sortConfig?.key === 'tax' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold text-center whitespace-nowrap"
                 >
-                  <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('tax')}
+                    className="w-full p-5 flex items-center justify-center gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     税率 {getSortIcon('tax')}
-                  </div>
+                  </button>
                 </th>
                 <th
-                  className="p-5 font-semibold text-right whitespace-nowrap cursor-pointer hover:bg-slate-50 transition-colors"
-                  onClick={() => requestSort('stock')}
+                  aria-sort={sortConfig?.key === 'stock' ? (sortConfig.direction === 'asc' ? 'ascending' : 'descending') : 'none'}
+                  className="p-0 font-semibold text-right whitespace-nowrap"
                 >
-                  <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => requestSort('stock')}
+                    className="w-full p-5 flex items-center justify-end gap-2 hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1e3a8a]"
+                  >
                     在庫 {getSortIcon('stock')}
-                  </div>
+                  </button>
                 </th>
                 <th className="p-5 font-semibold text-right whitespace-nowrap">操作</th>
               </tr>
@@ -601,49 +647,61 @@ export default function ProductsPage() {
                         {product.isTrashed ? (
                           <>
                             <button
+                              type="button"
                               onClick={() => handleRestore(product.id)}
                               className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
                               title="復元"
+                              aria-label={`${product.name}を復元`}
                             >
-                              <RotateCcw className="w-4 h-4" />
+                              <RotateCcw className="w-4 h-4" aria-hidden="true" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handlePermanentDelete(product.id)}
                               className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                               title="完全削除"
+                              aria-label={`${product.name}を完全削除`}
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </>
                         ) : (
                           <>
                             <button
+                              type="button"
                               onClick={() => handleEdit(product)}
                               className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
                               title="編集"
+                              aria-label={`${product.name}を編集`}
                             >
-                              <Edit2 className="w-4 h-4" />
+                              <Edit2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => setBrandingProduct(product)}
                               className="p-2 text-violet-600 hover:bg-violet-50 rounded-lg transition-colors"
                               title="ブランディングハブ：AIでPR文章を生成"
+                              aria-label={`${product.name}のブランディングハブを開く`}
                             >
-                              <Sparkles className="w-4 h-4" />
+                              <Sparkles className="w-4 h-4" aria-hidden="true" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleCreateVariant(product)}
                               className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
                               title="バリエーションを作成"
+                              aria-label={`${product.name}のバリエーションを作成`}
                             >
-                              <Box className="w-4 h-4" />
+                              <Box className="w-4 h-4" aria-hidden="true" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleDelete(product.id)}
                               className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                               title="削除"
+                              aria-label={`${product.name}をゴミ箱に移動`}
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </>
                         )}

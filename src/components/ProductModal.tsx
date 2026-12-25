@@ -11,6 +11,7 @@ import { generateCopyPrompt, generateStoryPrompt } from "@/lib/aiPromptUtils";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
 import { fillMissingStorePrices, recalculateStorePrices } from "@/lib/productPricing";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 interface ProductModalProps {
     isOpen: boolean;
@@ -19,6 +20,7 @@ interface ProductModalProps {
 }
 
 export function ProductModal({ isOpen, onClose, initialData }: ProductModalProps) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen, onClose });
     const { products, brands, suppliers, retailStores, addProduct, updateProduct } = useStore();
 
     const [activeTab, setActiveTab] = useState<'basic' | 'ec' | 'marketing' | 'history'>('basic');
@@ -308,6 +310,11 @@ JANコード: ${formData.janCode || "なし"}
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (isUploading) return;
+        if (!formData.name.trim()) {
+            setActiveTab('basic');
+            showNotification("商品名を入力してください。", "error");
+            return;
+        }
         if (!activeSuppliers.some(supplier => supplier.id === formData.supplierId)) {
             setActiveTab('basic');
             showNotification("仕入先・生産者を選択してください。", "error");
@@ -462,7 +469,7 @@ JANコード: ${formData.janCode || "なし"}
 
     return (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/40 backdrop-blur-sm animate-in fade-in duration-200">
-            <div className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-4xl max-h-[95vh] sm:max-h-[90vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={initialData ? "商品編集" : "新規商品登録"} className="bg-white rounded-t-2xl sm:rounded-2xl shadow-xl w-full sm:max-w-4xl max-h-[95vh] sm:max-h-[90vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200">
                 <div className="flex items-center justify-between p-6 border-b border-slate-100 bg-white">
                     <div className="flex items-center gap-3">
                         <div className="p-2 bg-blue-50 text-[#1e3a8a] rounded-lg">
@@ -473,21 +480,24 @@ JANコード: ${formData.janCode || "なし"}
                         </h2>
                     </div>
                     <button
+                        type="button"
                         onClick={onClose}
+                        aria-label="商品モーダルを閉じる"
                         className="text-slate-400 hover:text-slate-600 hover:bg-slate-100 p-2 rounded-full transition-colors"
                     >
-                        <X className="w-5 h-5" />
+                        <X className="w-5 h-5" aria-hidden="true" />
                     </button>
                 </div>
 
                 <div className="flex-1 overflow-y-auto">
                     {/* Tab Navigation */}
-                    <div className="flex border-b border-slate-100 px-6 sticky top-0 bg-white z-10">
+                    <div className="flex border-b border-slate-100 px-4 sm:px-6 sticky top-0 bg-white z-10 overflow-x-auto">
                         {(['basic', 'ec', 'marketing', 'history'] as const).map((tab) => (
                             <button
                                 key={tab}
+                                type="button"
                                 onClick={() => setActiveTab(tab)}
-                                className={`px-6 py-4 text-sm font-bold transition-all relative ${activeTab === tab ? "text-[#1e3a8a]" : "text-slate-400 hover:text-slate-600"}`}
+                                className={`px-4 sm:px-6 py-4 text-sm font-bold transition-all relative whitespace-nowrap shrink-0 ${activeTab === tab ? "text-[#1e3a8a]" : "text-slate-400 hover:text-slate-600"}`}
                             >
                                 {tab === 'basic' && "基本・価格"}
                                 {tab === 'ec' && "詳細・EC連携"}
@@ -1313,16 +1323,16 @@ JANコード: ${formData.janCode || "なし"}
                     </div>
                 </div>
 
-                <div className="flex items-center justify-between p-6 border-t border-slate-100 bg-slate-50/30">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:p-6 border-t border-slate-100 bg-slate-50/30">
                     <button
                         type="button"
                         onClick={handleCopyDetails}
-                        className="flex items-center gap-2 px-4 py-2.5 text-xs font-bold text-[#1e3a8a] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all shadow-sm"
+                        className="flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold text-[#1e3a8a] bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-all shadow-sm"
                     >
                         {isCopying ? <Check className="w-4 h-4 text-green-600" /> : <Copy className="w-4 h-4 text-slate-400" />}
                         商品情報をコピー (EC用)
                     </button>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center justify-end gap-3">
                         <button
                             type="button"
                             onClick={onClose}

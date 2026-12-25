@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { adminDb, FieldValue } from "@/lib/firebase-admin";
 import { getShopifyProduct, getShopifyOrders, updateShopifyInventory } from "@/lib/shopify";
-import { processShopifyOrder } from "@/lib/shopify-processor";
+import { buildShopifyPreloadContext, processShopifyOrder } from "@/lib/shopify-processor";
 import { withAuth, internalError, logError } from "@/lib/apiAuth";
 
 export const POST = withAuth(async (_req, { uid }) => {
@@ -14,13 +14,16 @@ export const POST = withAuth(async (_req, { uid }) => {
         }
         const db = adminDb;
 
-        // 1. まずShopifyからの受注を取り込み、ローカル在庫を減算する
-        const orders = await getShopifyOrders();
+        // 1. まずShopifyからの受注を取り込み、ローカル在庫を減算する（店舗・商品マスタを事前ロードしてN+1を解消）
+        const [orders, preloadContext] = await Promise.all([
+            getShopifyOrders(),
+            buildShopifyPreloadContext(),
+        ]);
         let newOrdersCount = 0;
         const processedOrders = [];
 
         for (const order of orders) {
-            const result = await processShopifyOrder(order);
+            const result = await processShopifyOrder(order, preloadContext);
             if (result.success) {
                 newOrdersCount++;
                 processedOrders.push(result.orderId);

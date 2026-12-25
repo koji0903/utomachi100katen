@@ -3,10 +3,63 @@
 import { adminDb, FieldValue } from "@/lib/firebase-admin";
 import { ShopifyOrder } from "./shopify";
 
+export interface ShopifyPreloadProduct {
+    id: string;
+    ref: FirebaseFirestore.DocumentReference;
+    data: FirebaseFirestore.DocumentData;
+}
+
+export interface ShopifyPreloadContext {
+    shopifyStore: { id: string; name: string } | null;
+    productsByVariantId: Map<string, ShopifyPreloadProduct>;
+    productsById: Map<string, ShopifyPreloadProduct>;
+}
+
+/**
+ * Shopify 同期バッチ用に店舗・商品マスタを事前ロードし、注文ループ内の N+1 クエリを解消します。
+ */
+export async function buildShopifyPreloadContext(): Promise<ShopifyPreloadContext> {
+    if (!adminDb) {
+        throw new Error("adminDb is not initialized");
+    }
+    const [storeSnap, productsSnap] = await Promise.all([
+        adminDb.collection("retailStores").where("name", "==", "Shopify").get(),
+        adminDb.collection("products").get(),
+    ]);
+
+    const activeStoreDoc = storeSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+    const shopifyStore = activeStoreDoc
+        ? { id: activeStoreDoc.id, name: activeStoreDoc.data().name }
+        : null;
+
+    const productsByVariantId = new Map<string, ShopifyPreloadProduct>();
+    const productsById = new Map<string, ShopifyPreloadProduct>();
+
+    for (const pDoc of productsSnap.docs) {
+        const pData = pDoc.data();
+        if (pData.isTrashed === true) continue;
+        const entry: ShopifyPreloadProduct = { id: pDoc.id, ref: pDoc.ref, data: pData };
+        productsById.set(pDoc.id, entry);
+
+        if (Array.isArray(pData.shopifyVariantIds)) {
+            for (const vid of pData.shopifyVariantIds) {
+                if (typeof vid === "string" && vid && !productsByVariantId.has(vid)) {
+                    productsByVariantId.set(vid, entry);
+                }
+            }
+        }
+        if (typeof pData.shopifyVariantId === "string" && pData.shopifyVariantId && !productsByVariantId.has(pData.shopifyVariantId)) {
+            productsByVariantId.set(pData.shopifyVariantId, entry);
+        }
+    }
+
+    return { shopifyStore, productsByVariantId, productsById };
+}
+
 /**
  * Shopify の注文データを本システムの Firestore に反映します
  */
-export async function processShopifyOrder(order: ShopifyOrder) {
+export async function processShopifyOrder(order: ShopifyOrder, preload?: ShopifyPreloadContext) {
     console.log(`[Shopify Processor] Processing order: ${order.shopifyOrderId}`);
 
     if (!adminDb) {
@@ -15,15 +68,19 @@ export async function processShopifyOrder(order: ShopifyOrder) {
     const db = adminDb;
 
     // 1. 販売店舗「Shopify」を取得
-    const storesRef = db.collection("retailStores");
-    const storeSnap = await storesRef
-        .where("name", "==", "Shopify")
-        .get();
-
     let shopifyStore: { id: string, name: string } | null = null;
-    const activeStoreDoc = storeSnap.docs.find(candidate => candidate.data().isTrashed !== true);
-    if (activeStoreDoc) {
-        shopifyStore = { id: activeStoreDoc.id, name: activeStoreDoc.data().name };
+    if (preload) {
+        shopifyStore = preload.shopifyStore;
+    } else {
+        const storesRef = db.collection("retailStores");
+        const storeSnap = await storesRef
+            .where("name", "==", "Shopify")
+            .get();
+
+        const activeStoreDoc = storeSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+        if (activeStoreDoc) {
+            shopifyStore = { id: activeStoreDoc.id, name: activeStoreDoc.data().name };
+        }
     }
 
     if (!shopifyStore) {
@@ -31,10 +88,16 @@ export async function processShopifyOrder(order: ShopifyOrder) {
         return { success: false, reason: "store_not_found" };
     }
 
-    // 2. 重複チェック（過去のランダムID分も含めて事前確認）
+    // 2. 重複チェック（決定論的IDを先に1 Readで確認し、無ければ旧ランダムID互換検索）
     const deterministicTxRef = db.collection("transactions").doc(`shopify_${order.shopifyOrderId}`);
+    const deterministicSnap = await deterministicTxRef.get();
+    if (deterministicSnap.exists) {
+        console.log(`[Shopify Processor] Order ${order.shopifyOrderId} already exists. Skipping.`);
+        return { success: false, reason: "duplicate" };
+    }
     const existingDocs = await db.collection("transactions")
         .where("shopifyOrderId", "==", order.shopifyOrderId)
+        .limit(1)
         .get();
 
     if (!existingDocs.empty) {
@@ -52,18 +115,20 @@ export async function processShopifyOrder(order: ShopifyOrder) {
         ? `${order.customer.lastName} ${order.customer.firstName}`.trim() || order.customer.email
         : (shopifyStore ? shopifyStore.name : "Shopify Customer");
 
-    // リピーター判定 (Shopify APIのread_customers権限がなくても機能するようFirestore内から件数をカウント)
+    // リピーター判定 (Firestore count() 集計クエリでドキュメント実体 Read を回避)
     let ordersCount = 1;
     if (order.customer?.id) {
-        const matchingTxSnap = await db.collection("transactions")
+        const countSnap = await db.collection("transactions")
             .where("shopifyCustomerId", "==", order.customer.id)
+            .count()
             .get();
-        ordersCount = matchingTxSnap.size + 1;
+        ordersCount = countSnap.data().count + 1;
     } else if (order.customer?.email) {
-        const matchingTxSnap = await db.collection("transactions")
+        const countSnap = await db.collection("transactions")
             .where("customerEmail", "==", order.customer.email)
+            .count()
             .get();
-        ordersCount = matchingTxSnap.size + 1;
+        ordersCount = countSnap.data().count + 1;
     }
 
     const newTransactionRef = deterministicTxRef;
@@ -102,24 +167,32 @@ export async function processShopifyOrder(order: ShopifyOrder) {
     
     for (const item of order.lineItems) {
         if (!item.variantId) continue;
-        
-        // 1. shopifyVariantIds の配列に含まれるか検索
-        let pSnap = await db.collection("products")
-            .where("shopifyVariantIds", "array-contains", item.variantId)
-            .get();
 
-        let productDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
-
-        // 2. 有効な商品が見つからなければ、後方互換性のため従来の shopifyVariantId (等価) で検索
-        if (!productDoc) {
-            pSnap = await db.collection("products")
-                .where("shopifyVariantId", "==", item.variantId)
+        let resolvedProduct: ShopifyPreloadProduct | undefined;
+        if (preload) {
+            resolvedProduct = preload.productsByVariantId.get(item.variantId);
+        } else {
+            // 1. shopifyVariantIds の配列に含まれるか検索
+            let pSnap = await db.collection("products")
+                .where("shopifyVariantIds", "array-contains", item.variantId)
                 .get();
-            productDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+
+            let productDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+
+            // 2. 有効な商品が見つからなければ、後方互換性のため従来の shopifyVariantId (等価) で検索
+            if (!productDoc) {
+                pSnap = await db.collection("products")
+                    .where("shopifyVariantId", "==", item.variantId)
+                    .get();
+                productDoc = pSnap.docs.find(candidate => candidate.data().isTrashed !== true);
+            }
+            if (productDoc) {
+                resolvedProduct = { id: productDoc.id, ref: productDoc.ref, data: productDoc.data() };
+            }
         }
 
-        if (productDoc) {
-            const pData = productDoc.data();
+        if (resolvedProduct) {
+            const pData = resolvedProduct.data;
             const isComposite = pData.isComposite === true && Array.isArray(pData.components) && pData.components.length > 0;
 
             if (isComposite) {
@@ -128,33 +201,40 @@ export async function processShopifyOrder(order: ShopifyOrder) {
                     const compQty = Number(comp?.quantity) || 0;
                     if (!compProductId || compQty <= 0) continue;
 
-                    const compSnap = await db.collection("products").doc(compProductId).get();
-                    if (!compSnap.exists || compSnap.data()?.isTrashed === true) {
-                        console.warn(`[Shopify Processor] Component product ${compProductId} for composite ${productDoc.id} not found or trashed. Skipping.`);
+                    let compEntry: ShopifyPreloadProduct | undefined;
+                    if (preload) {
+                        compEntry = preload.productsById.get(compProductId);
+                    } else {
+                        const compSnap = await db.collection("products").doc(compProductId).get();
+                        if (compSnap.exists && compSnap.data()?.isTrashed !== true) {
+                            compEntry = { id: compSnap.id, ref: compSnap.ref, data: compSnap.data() || {} };
+                        }
+                    }
+                    if (!compEntry) {
+                        console.warn(`[Shopify Processor] Component product ${compProductId} for composite ${resolvedProduct.id} not found or trashed. Skipping.`);
                         continue;
                     }
-                    const compData = compSnap.data() || {};
                     const deductQty = compQty * item.quantity;
                     const existing = productUpdatesMap.get(compProductId);
                     if (existing) {
                         existing.quantity += deductQty;
                     } else {
                         productUpdatesMap.set(compProductId, {
-                            docRef: compSnap.ref,
+                            docRef: compEntry.ref,
                             productId: compProductId,
-                            productName: String(compData.name || pData.name || "不明な商品"),
+                            productName: String(compEntry.data.name || pData.name || "不明な商品"),
                             quantity: deductQty
                         });
                     }
                 }
             } else {
-                const existing = productUpdatesMap.get(productDoc.id);
+                const existing = productUpdatesMap.get(resolvedProduct.id);
                 if (existing) {
                     existing.quantity += item.quantity;
                 } else {
-                    productUpdatesMap.set(productDoc.id, {
-                        docRef: productDoc.ref,
-                        productId: productDoc.id,
+                    productUpdatesMap.set(resolvedProduct.id, {
+                        docRef: resolvedProduct.ref,
+                        productId: resolvedProduct.id,
                         productName: pData.name,
                         quantity: item.quantity
                     });
@@ -162,7 +242,7 @@ export async function processShopifyOrder(order: ShopifyOrder) {
             }
 
             saleItems.push({
-                productId: productDoc.id,
+                productId: resolvedProduct.id,
                 quantity: item.quantity,
                 priceAtSale: item.price,
                 subtotal: item.quantity * item.price,

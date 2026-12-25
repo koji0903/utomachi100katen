@@ -8,6 +8,7 @@ import { showNotification } from "@/lib/notifications";
 import { UploadModal } from "@/components/PrintArchive/UploadModal";
 import { ArchiveDetailModal } from "@/components/PrintArchive/ArchiveDetailModal";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { isTrustedStorageUrl } from "@/lib/safeUrl";
 
 function PrintArchivePageContent() {
     const { isLoaded, printArchives, deletePrintArchive, logArchiveActivity, restorePrintArchive, permanentlyDeletePrintArchive } = useStore();
@@ -66,22 +67,12 @@ function PrintArchivePageContent() {
     };
 
     const handlePrint = (archive: PrintArchive) => {
-        logArchiveActivity(archive.id, 'print', '印刷用プレビューを開きました');
-        // Simple print: open in new tab and suggest printing
-        const win = window.open(archive.fileUrl, '_blank');
-        if (win) {
-            try {
-                win.onload = () => {
-                    try {
-                        win.print();
-                    } catch (_) {
-                        // Ignore cross-origin SOP restriction error
-                    }
-                };
-            } catch (_) {
-                // Ignore window access restriction error
-            }
+        if (!isTrustedStorageUrl(archive.fileUrl)) {
+            showNotification("許可されていないファイルURLのため開けません。", "error");
+            return;
         }
+        logArchiveActivity(archive.id, 'print', '印刷用プレビューを開きました');
+        window.open(archive.fileUrl, '_blank', 'noopener,noreferrer');
     };
 
     const openDetail = (archive: PrintArchive) => {

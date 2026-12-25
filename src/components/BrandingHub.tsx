@@ -10,8 +10,6 @@ import { generateCopyPrompt } from "@/lib/aiPromptUtils";
 import { uploadImageWithCompression, ensureProcessableImage } from "@/lib/imageUpload";
 import { QRCodeSVG } from "qrcode.react";
 import { POP_STYLES, POPStyle } from "@/lib/popStyles";
-import html2canvas from "html2canvas";
-import jsPDF from "jspdf";
 import { apiFetch, DemoModeError } from "@/lib/apiClient";
 import { showNotification } from "@/lib/notifications";
 
@@ -295,9 +293,13 @@ export function BrandingHub({ isOpen, onClose, product }: BrandingHubProps) {
     };
 
     const handleExportPDF = async () => {
-        if (!popRef.current) return;
+        if (!popRef.current || isExporting) return;
         setIsExporting(true);
         try {
+            const [{ default: html2canvas }, { default: jsPDF }] = await Promise.all([
+                import("html2canvas"),
+                import("jspdf"),
+            ]);
             const canvas = await html2canvas(popRef.current, {
                 scale: 2,
                 useCORS: true,

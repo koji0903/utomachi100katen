@@ -55,12 +55,12 @@ export function PaymentDetailModal({ isOpen, onClose, supplierName, month, shipm
                             <p className="text-sm text-slate-500">{title}</p>
                         </div>
                     </div>
-                    <button onClick={onClose} className="text-slate-400 hover:text-slate-600 hover:bg-slate-100 p-2 rounded-full transition-colors">
-                        <X className="w-5 h-5" />
+                    <button type="button" onClick={onClose} aria-label="支払明細モーダルを閉じる" className="text-slate-400 hover:text-slate-600 hover:bg-slate-100 p-2 rounded-full transition-colors">
+                        <X className="w-5 h-5" aria-hidden="true" />
                     </button>
                 </div>
 
-                <div className="flex-1 overflow-y-auto">
+                <div className="flex-1 overflow-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-slate-50 border-b border-slate-200 text-xs text-slate-500 uppercase tracking-wide">
                             <tr>

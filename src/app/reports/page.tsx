@@ -18,19 +18,29 @@ import { apiFetch, DemoModeError, checkIsDemoMode } from "@/lib/apiClient";
 import { showNotification } from "@/lib/notifications";
 import { japanDate } from "@/lib/businessDate";
 import { confirmDialog } from "@/lib/confirmDialog";
+import { toSafeHttpUrl } from "@/lib/safeUrl";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
 const today = () => japanDate();
 
+const WEATHER_ICON_SIZE_CLASS: Record<number, string> = {
+    3: "w-3 h-3",
+    4: "w-4 h-4",
+    5: "w-5 h-5",
+    6: "w-6 h-6",
+    7: "w-7 h-7",
+    8: "w-8 h-8",
+};
+
 // ─── weather helpers ──────────────────────────────────────────────────────────
 function WeatherIcon({ main, size = 5 }: { main?: string; size?: number }) {
-    const cls = `w-${size} h-${size}`;
-    if (!main) return <CloudSun className={`${cls} text-slate-300`} />;
-    if (main.includes("Rain") || main.includes("Drizzle")) return <CloudRain className={`${cls} text-blue-400`} />;
-    if (main.includes("Snow")) return <CloudSnow className={`${cls} text-sky-300`} />;
-    if (main.includes("Cloud")) return <Cloud className={`${cls} text-slate-400`} />;
-    return <CloudSun className={`${cls} text-amber-400`} />;
+    const cls = WEATHER_ICON_SIZE_CLASS[size] ?? "w-5 h-5";
+    if (!main) return <CloudSun className={`${cls} text-slate-300`} aria-hidden="true" />;
+    if (main.includes("Rain") || main.includes("Drizzle")) return <CloudRain className={`${cls} text-blue-400`} aria-hidden="true" />;
+    if (main.includes("Snow")) return <CloudSnow className={`${cls} text-sky-300`} aria-hidden="true" />;
+    if (main.includes("Cloud")) return <Cloud className={`${cls} text-slate-400`} aria-hidden="true" />;
+    return <CloudSun className={`${cls} text-amber-400`} aria-hidden="true" />;
 }
 
 type WeatherData = { weather: string; main: string; temp: number; tempMin?: number; tempMax?: number; humidity: number; windSpeed: number };
@@ -132,7 +142,7 @@ function ReportForm({
     onSaved: () => void;
     editData?: DailyReport;
 }) {
-    const { retailStores, products, addDailyReport, updateDailyReport, fetchAndSaveWeatherIfNeeded } = useStore();
+    const { retailStores, products, addDailyReport, updateDailyReport, saveDailyWeather } = useStore();
     const isEdit = !!editData;
 
     const [type, setType] = useState<"office" | "store" | "activity">(editData?.type ?? "store");
@@ -239,8 +249,22 @@ function ReportForm({
 
                 if (!controller.signal.aborted) {
                     setWeather(d);
-                    // Successfully fetched, now sync it to the store's cache
-                    fetchAndSaveWeatherIfNeeded(selectedStore.id, selectedStore.lat!, selectedStore.lng!, date);
+                    // Successfully fetched, save directly to cache without duplicate /api/weather call
+                    if (d.weather && selectedStore.id) {
+                        const targetDate = date || today();
+                        void saveDailyWeather({
+                            id: `${selectedStore.id}_${targetDate}`,
+                            storeId: selectedStore.id,
+                            date: targetDate,
+                            weather: d.weather,
+                            weatherMain: d.main,
+                            temp: d.temp,
+                            tempMin: d.tempMin,
+                            tempMax: d.tempMax,
+                            humidity: d.humidity,
+                            windSpeed: d.windSpeed,
+                        }).catch((e) => console.error("Failed to cache daily weather:", e));
+                    }
                 }
             } catch (err: any) {
                 const isAbort = err?.name === 'AbortError';
@@ -977,9 +1001,10 @@ function ReportForm({
                                                     <button
                                                         type="button"
                                                         onClick={() => removeBeforeImage(i)}
-                                                        className="absolute top-1 right-1 w-5 h-5 bg-black/50 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        aria-label={`Before写真 ${i + 1} を削除`}
+                                                        className="absolute top-1 right-1 w-6 h-6 bg-black/70 text-white rounded-full flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity"
                                                     >
-                                                        <X className="w-3 h-3" />
+                                                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                                                     </button>
                                                 </div>
                                             ))}
@@ -1008,9 +1033,10 @@ function ReportForm({
                                                     <button
                                                         type="button"
                                                         onClick={() => removeAfterImage(i)}
-                                                        className="absolute top-1 right-1 w-5 h-5 bg-black/50 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+                                                        aria-label={`After写真 ${i + 1} を削除`}
+                                                        className="absolute top-1 right-1 w-6 h-6 bg-black/70 text-white rounded-full flex items-center justify-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity"
                                                     >
-                                                        <X className="w-3 h-3" />
+                                                        <X className="w-3.5 h-3.5" aria-hidden="true" />
                                                     </button>
                                                 </div>
                                             ))}
@@ -1088,8 +1114,8 @@ function ReportForm({
                                     ) : (
                                         <img src={imageUrl} alt="Main" className="w-full h-full object-cover" />
                                     )}
-                                    <button type="button" onClick={() => setImageUrl("")} className="absolute top-2 right-2 p-1.5 bg-black/50 text-white rounded-full opacity-0 group-hover:opacity-100 transition-opacity z-10">
-                                        <X className="w-4 h-4" />
+                                    <button type="button" onClick={() => setImageUrl("")} aria-label="写真を削除" className="absolute top-2 right-2 p-2 bg-black/70 text-white rounded-full opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity z-10">
+                                        <X className="w-4 h-4" aria-hidden="true" />
                                     </button>
                                 </div>
                             ) : (
@@ -1199,9 +1225,10 @@ function ReportForm({
                                 <button
                                     type="button"
                                     onClick={() => setAiAnalysis("")}
-                                    className="absolute top-2 right-2 p-1 text-slate-300 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                                    aria-label="AI分析結果をクリア"
+                                    className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-500 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-opacity"
                                 >
-                                    <X className="w-3.5 h-3.5" />
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
                                 </button>
                             </div>
                         ) : (
@@ -1403,20 +1430,34 @@ function ReportCard({
                                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.15em] px-1">STORE DISPLAY COMPARISON</p>
                                 <div className="grid grid-cols-2 gap-3">
                                     <div className="space-y-2">
-                                        <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider px-1">Before</div>
-                                        {report.displayBeforeImageUrls?.map((url, i) => (
-                                            <div key={i} className="aspect-[4/3] rounded-xl bg-slate-100 border border-slate-200 overflow-hidden">
-                                                <img src={url} alt="Before" className="w-full h-full object-cover" onClick={(e) => { e.stopPropagation(); window.open(url, '_blank'); }} />
-                                            </div>
-                                        ))}
+                                        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-1">Before</div>
+                                        {report.displayBeforeImageUrls?.map((url, i) => {
+                                            const safeUrl = toSafeHttpUrl(url);
+                                            return (
+                                                <div key={i} className="aspect-[4/3] rounded-xl bg-slate-100 border border-slate-200 overflow-hidden">
+                                                    {safeUrl ? (
+                                                        <a href={safeUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="block w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a8a]">
+                                                            <img src={safeUrl} alt={`陳列変更前 ${i + 1}`} className="w-full h-full object-cover" />
+                                                        </a>
+                                                    ) : null}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                     <div className="space-y-2">
                                         <div className="text-[10px] font-bold text-indigo-500 uppercase tracking-wider px-1">After</div>
-                                        {report.displayAfterImageUrls?.map((url, i) => (
-                                            <div key={i} className="aspect-[4/3] rounded-xl bg-indigo-50 border border-indigo-100 overflow-hidden">
-                                                <img src={url} alt="After" className="w-full h-full object-cover" onClick={(e) => { e.stopPropagation(); window.open(url, '_blank'); }} />
-                                            </div>
-                                        ))}
+                                        {report.displayAfterImageUrls?.map((url, i) => {
+                                            const safeUrl = toSafeHttpUrl(url);
+                                            return (
+                                                <div key={i} className="aspect-[4/3] rounded-xl bg-indigo-50 border border-indigo-100 overflow-hidden">
+                                                    {safeUrl ? (
+                                                        <a href={safeUrl} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()} className="block w-full h-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1e3a8a]">
+                                                            <img src={safeUrl} alt={`陳列変更後 ${i + 1}`} className="w-full h-full object-cover" />
+                                                        </a>
+                                                    ) : null}
+                                                </div>
+                                            );
+                                        })}
                                     </div>
                                 </div>
                             </div>
@@ -1532,7 +1573,7 @@ function ReportsPageContent() {
     return (
         <div className="p-4 sm:p-6 max-w-3xl mx-auto">
             {/* Header */}
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
                 <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-2xl flex items-center justify-center" style={{ backgroundColor: BRAND }}>
                         <ClipboardList className="w-6 h-6 text-white" />
@@ -1552,7 +1593,7 @@ function ReportsPageContent() {
                     </div>
                 </div>
                 {!filterDate && (
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
                         <button
                             onClick={() => setShowTrash(!showTrash)}
                             className={`flex items-center gap-2 px-4 py-3 font-bold rounded-2xl shadow-sm active:scale-95 transition-all text-sm border ${showTrash ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-white text-slate-400 border-slate-200 hover:border-slate-300'}`}
@@ -1582,7 +1623,7 @@ function ReportsPageContent() {
 
             {/* Filter tabs */}
             {!highlightId && dailyReports.length > 0 && (
-                <div className="flex gap-2 mb-4">
+                <div className="flex flex-wrap items-center gap-2 mb-4">
                     {([
                         { value: "all", label: "すべて" },
                         { value: "activity", label: "📸 活動記録" },

@@ -22,7 +22,7 @@ const ROUNDING_OPTIONS = [
 ] as const;
 
 export default function SettingsPage() {
-    const { companySettings, saveCompanySettings } = useStore();
+    const { isLoaded, companySettings, saveCompanySettings } = useStore();
     const { zipStatus, lookupZip } = useZipCode();
 
     const [form, setForm] = useState<CompanySettings>(DEFAULT_COMPANY_SETTINGS);
@@ -162,6 +162,10 @@ export default function SettingsPage() {
             setIsSaving(false);
         }
     };
+
+    if (!isLoaded) {
+        return <div role="status" className="p-4 sm:p-8 text-slate-500 animate-pulse">設定を読み込み中...</div>;
+    }
 
     return (
         <div className="p-4 sm:p-8 max-w-3xl mx-auto">

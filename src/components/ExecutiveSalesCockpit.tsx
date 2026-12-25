@@ -111,31 +111,34 @@ export function ExecutiveSalesCockpit() {
     }, [unifiedSales, products, retailStores, spotRecipients, brands]);
 
     // ─────────────────────────────────────────────────────────────
-    // 2. 店舗別ビュー（日別売上 ＆ 主力商品個数推移）
+    // 2. 店舗別ビュー（日別売上 ＆ 主力商品個数推移）※表示中タブのみ計算
     // ─────────────────────────────────────────────────────────────
     const storeViewData = useMemo(() => {
+        if (activeTab !== 'store') return null;
         return aggregateStoreDailySales(unifiedSales, selectedStoreId, storePeriodDays, products, new Date(), storeStocks);
-    }, [unifiedSales, selectedStoreId, storePeriodDays, products, storeStocks]);
+    }, [activeTab, unifiedSales, selectedStoreId, storePeriodDays, products, storeStocks]);
 
     // ─────────────────────────────────────────────────────────────
-    // 3. 月次ビュー（店舗毎の月別売上推移 過去6ヶ月）
+    // 3. 月次ビュー（店舗毎の月別売上推移 過去6ヶ月）※表示中タブのみ計算
     // ─────────────────────────────────────────────────────────────
     const monthlyViewData = useMemo(() => {
+        if (activeTab !== 'monthly') return null;
         return aggregateMonthlyStoreSales(unifiedSales, retailStores, spotRecipients, 6);
-    }, [unifiedSales, retailStores, spotRecipients]);
+    }, [activeTab, unifiedSales, retailStores, spotRecipients]);
 
-    const monthlyStoreName = monthlyViewData.storePerformance.find(st => st.chartKey === monthlySelectedStore)?.name ?? monthlySelectedStore;
+    const monthlyStoreName = monthlyViewData?.storePerformance.find(st => st.chartKey === monthlySelectedStore)?.name ?? monthlySelectedStore;
     const selectedMonthlyStoreColor = useMemo(() => {
         if (monthlySelectedStore === "ALL") return "#2563eb";
         if (monthlySelectedStore === "その他店舗") return "#94a3b8";
-        const idx = monthlyViewData.mainStores.findIndex(st => st.chartKey === monthlySelectedStore);
+        const idx = monthlyViewData?.mainStores.findIndex(st => st.chartKey === monthlySelectedStore) ?? -1;
         return idx >= 0 ? PALETTE[idx % PALETTE.length] : "#2563eb";
-    }, [monthlySelectedStore, monthlyViewData.mainStores]);
+    }, [monthlySelectedStore, monthlyViewData]);
 
     // ─────────────────────────────────────────────────────────────
-    // 4. ブランド別ビュー（全ブランド比較＆個別ブランド商品・配架分析）
+    // 4. ブランド別ビュー（全ブランド比較＆個別ブランド商品・配架分析）※表示中タブのみ計算
     // ─────────────────────────────────────────────────────────────
     const brandCockpitData = useMemo(() => {
+        if (activeTab !== 'brand') return null;
         return aggregateBrandCockpitData(
             unifiedSales,
             products,
@@ -147,7 +150,7 @@ export function ExecutiveSalesCockpit() {
             new Date(),
             storeStocks
         );
-    }, [unifiedSales, products, brands, retailStores, spotRecipients, selectedBrandId, brandPeriodDays, storeStocks]);
+    }, [activeTab, unifiedSales, products, brands, retailStores, spotRecipients, selectedBrandId, brandPeriodDays, storeStocks]);
 
     // ─────────────────────────────────────────────────────────────
     // 5. SKU展開・生産性分析（商品種類数の推移と売上・利益への影響）
@@ -179,7 +182,7 @@ export function ExecutiveSalesCockpit() {
     }, [productMap, effectiveProductId]);
 
     const productViewData = useMemo(() => {
-        if (!effectiveProductId) return null;
+        if (activeTab !== 'product' || !effectiveProductId) return null;
         return aggregateProductDailySales(
             unifiedSales,
             effectiveProductId,
@@ -187,11 +190,11 @@ export function ExecutiveSalesCockpit() {
             retailStores,
             spotRecipients
         );
-    }, [unifiedSales, effectiveProductId, productPeriodDays, retailStores, spotRecipients]);
+    }, [activeTab, unifiedSales, effectiveProductId, productPeriodDays, retailStores, spotRecipients]);
 
     // 在庫予測（全社総在庫・本社倉庫・店頭配架の内訳）
     const productStockInfo = useMemo(() => {
-        if (!targetProduct) return null;
+        if (activeTab !== 'product' || !targetProduct) return null;
         const breakdown = getProductStockBreakdown(targetProduct, storeStocks, retailStores);
         const daysLeft = calculateDaysRemaining(
             targetProduct,
@@ -209,7 +212,7 @@ export function ExecutiveSalesCockpit() {
             status: getStockoutStatus(daysLeft, isMainEmptyWithStoreStock),
             isMainEmptyWithStoreStock,
         };
-    }, [targetProduct, unifiedSales, products, storeStocks, retailStores]);
+    }, [activeTab, targetProduct, unifiedSales, products, storeStocks, retailStores]);
 
     // ─────────────────────────────────────────────────────────────
     // 5. 発注・仕入の意思決定情報（購買インテリジェンス）
@@ -515,7 +518,7 @@ export function ExecutiveSalesCockpit() {
             {/* ─────────────────────────────────────────────────────────────
                 TAB 1: 店舗別ビュー（日別売上推移 ＆ 商品個数推移）
             ───────────────────────────────────────────────────────────── */}
-            {activeTab === 'store' && (
+            {activeTab === 'store' && storeViewData && (
                 <div className="space-y-6 animate-in fade-in duration-300">
                     {/* Controls */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">
@@ -755,7 +758,7 @@ export function ExecutiveSalesCockpit() {
             {/* ─────────────────────────────────────────────────────────────
                 TAB 2: 店舗毎の月ごと売上推移（過去6ヶ月の全社ポートフォリオ）
             ───────────────────────────────────────────────────────────── */}
-            {activeTab === 'monthly' && (
+            {activeTab === 'monthly' && monthlyViewData && (
                 <div className="space-y-6 animate-in fade-in duration-300">
                     <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1257,7 +1260,7 @@ export function ExecutiveSalesCockpit() {
             {/* ─────────────────────────────────────────────────────────────
                 TAB: ブランド別動向・売上分析ビュー（ブランドポートフォリオ戦略コックピット）
             ───────────────────────────────────────────────────────────── */}
-            {activeTab === 'brand' && (
+            {activeTab === 'brand' && brandCockpitData && (
                 <div className="space-y-6 animate-in fade-in duration-300">
                     {/* Controls Bar */}
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-50 p-4 rounded-2xl border border-slate-100">

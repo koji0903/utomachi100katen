@@ -29,14 +29,6 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #020617;
-    --foreground: #f1f5f9;
-    --primary-soft: rgba(30, 58, 138, 0.1);
-  }
-}
-
 * {
   box-sizing: border-box;
   -webkit-font-smoothing: antialiased;

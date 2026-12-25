@@ -13,22 +13,26 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export default function InventoryAuditsPage() {
-    const { inventoryAudits } = useStore();
+    const { inventoryAudits, isLoaded } = useStore();
     const router = useRouter();
+
+    if (!isLoaded) return <div role="status" className="p-4 sm:p-8 text-slate-500 animate-pulse">読み込み中...</div>;
 
     // Sort audits by date descending
     const sortedAudits = inventoryAudits.filter(a => !a.isTrashed).sort((a, b) => b.date.localeCompare(a.date));
 
     return (
-        <div className="max-w-5xl mx-auto space-y-8 pb-20">
+        <div className="p-4 sm:p-8 max-w-5xl mx-auto space-y-8 pb-20">
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div className="flex items-center gap-4">
                     <button
+                        type="button"
                         onClick={() => router.back()}
+                        aria-label="前の画面に戻る"
                         className="p-2.5 bg-white border border-slate-200 text-slate-400 hover:text-[#1e3a8a] hover:bg-slate-50 rounded-xl transition-all shadow-sm"
                     >
-                        <ArrowLeft className="w-5 h-5" />
+                        <ArrowLeft className="w-5 h-5" aria-hidden="true" />
                     </button>
                     <div>
                         <h1 className="text-3xl font-black text-slate-900 tracking-tight flex items-center gap-3">

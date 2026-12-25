@@ -11,6 +11,7 @@ import { InvoiceEditor } from "@/components/InvoiceEditor";
 import { NumberInput } from "@/components/NumberInput";
 import { showNotification } from "@/lib/notifications";
 import { japanDate } from "@/lib/businessDate";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -209,7 +210,7 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
     const canPreview = recipientName && period;
 
     const handleSave = async (status: "draft" | "issued") => {
-        if (!recipientName || !period) return;
+        if (isSaving || !recipientName || !period) return;
         setIsSaving(true);
         try {
             const isSalesDocument = docType === "estimate" || docType === "invoice" || docType === "delivery_note";
@@ -287,9 +288,11 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
 
     const fmtDate = (d: string) => d.replace(/-/g, "/");
 
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen: true, onClose });
+
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <div className={`bg-white rounded-2xl shadow-2xl w-full translate-y-0 opacity-100 transition-all duration-300 ${docType === 'estimate' || docType === 'invoice' ? 'max-w-4xl' : 'max-w-lg'}`}>
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={editingDoc ? "帳票を編集" : "新規帳票を作成"} className={`bg-white rounded-2xl shadow-2xl w-full translate-y-0 opacity-100 transition-all duration-300 ${docType === 'estimate' || docType === 'invoice' ? 'max-w-4xl' : 'max-w-lg'}`}>
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                         <div className="p-2 rounded-lg" style={{ backgroundColor: BRAND_LIGHT }}>
@@ -297,7 +300,7 @@ export function NewDocumentModal({ onClose, editingDoc, initialTransactionId }: 
                         </div>
                         <div className="font-bold text-slate-900">{editingDoc ? "帳票を編集" : "新規帳票を作成"}</div>
                     </div>
-                    <button onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100 text-slate-400"><X className="w-4 h-4" /></button>
+                    <button type="button" onClick={onClose} aria-label="帳票モーダルを閉じる" className="p-2 rounded-lg hover:bg-slate-100 text-slate-400"><X className="w-4 h-4" aria-hidden="true" /></button>
                 </div>
 
                 <div className="p-6 space-y-5">

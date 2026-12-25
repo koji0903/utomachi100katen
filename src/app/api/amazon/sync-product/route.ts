@@ -5,7 +5,7 @@ import { updateAmazonListing } from "@/lib/amazon";
 import { withAuth, parseJson, internalError, logError } from "@/lib/apiAuth";
 
 const bodySchema = z.object({
-    productId: z.string().min(1).max(128),
+    productId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/, "Invalid productId"),
 });
 
 /**

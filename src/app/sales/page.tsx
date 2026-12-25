@@ -30,14 +30,23 @@ import { confirmDialog } from "@/lib/confirmDialog";
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
 
+const WEATHER_ICON_SIZE_CLASS: Record<number, string> = {
+    3: "w-3 h-3",
+    4: "w-4 h-4",
+    5: "w-5 h-5",
+    6: "w-6 h-6",
+    7: "w-7 h-7",
+    8: "w-8 h-8",
+};
+
 // ─── Weather helpers ──────────────────────────────────────────────────────────
 function WeatherIcon({ main, size = 4 }: { main?: string; size?: number }) {
-    const cls = `w-${size} h-${size}`;
-    if (!main) return <CloudSun className={`${cls} text-slate-300`} />;
-    if (main.includes("Rain") || main.includes("Drizzle")) return <CloudRain className={`${cls} text-blue-400`} />;
-    if (main.includes("Snow")) return <CloudSnow className={`${cls} text-sky-300`} />;
-    if (main.includes("Cloud")) return <Cloud className={`${cls} text-slate-400`} />;
-    return <CloudSun className={`${cls} text-amber-400`} />;
+    const cls = WEATHER_ICON_SIZE_CLASS[size] ?? "w-4 h-4";
+    if (!main) return <CloudSun className={`${cls} text-slate-300`} aria-hidden="true" />;
+    if (main.includes("Rain") || main.includes("Drizzle")) return <CloudRain className={`${cls} text-blue-400`} aria-hidden="true" />;
+    if (main.includes("Snow")) return <CloudSnow className={`${cls} text-sky-300`} aria-hidden="true" />;
+    if (main.includes("Cloud")) return <Cloud className={`${cls} text-slate-400`} aria-hidden="true" />;
+    return <CloudSun className={`${cls} text-amber-400`} aria-hidden="true" />;
 }
 
 // ─── Sales Input Tab ──────────────────────────────────────────────────────────
@@ -541,10 +550,10 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                                 />
                                 <button
                                     onClick={handleCreateSpot}
-                                    disabled={!newSpotName.trim()}
+                                    disabled={!newSpotName.trim() || isSaving}
                                     className="px-3 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
                                 >
-                                    登録
+                                    {isSaving ? "登録中..." : "登録"}
                                 </button>
                                 <button
                                     onClick={() => {
@@ -606,30 +615,33 @@ function SalesInputTab({ editingSale, onClearEdit, onEditExisting }: { editingSa
                         </div>
                         <div className="grid grid-cols-3 gap-2">
                             <div className="space-y-1">
-                                <label className="text-[9px] font-bold text-slate-500 block">送料 (円)</label>
+                                <label htmlFor="sale-shipping-cost" className="text-[10px] font-bold text-slate-600 block">送料 (円)</label>
                                 <NumberInput
+                                    id="sale-shipping-cost"
                                     min={0}
                                     value={shippingCost}
                                     onChange={val => setShippingCost(val ?? 0)}
-                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus:outline-none"
+                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:border-blue-500"
                                 />
                             </div>
                             <div className="space-y-1">
-                                <label className="text-[9px] font-bold text-slate-500 block">手数料 (円)</label>
+                                <label htmlFor="sale-platform-fee" className="text-[10px] font-bold text-slate-600 block">手数料 (円)</label>
                                 <NumberInput
+                                    id="sale-platform-fee"
                                     min={0}
                                     value={platformFee}
                                     onChange={val => setPlatformFee(val ?? 0)}
-                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus:outline-none"
+                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:border-blue-500"
                                 />
                             </div>
                             <div className="space-y-1">
-                                <label className="text-[9px] font-bold text-slate-500 block">資材費 (円)</label>
+                                <label htmlFor="sale-packaging-cost" className="text-[10px] font-bold text-slate-600 block">資材費 (円)</label>
                                 <NumberInput
+                                    id="sale-packaging-cost"
                                     min={0}
                                     value={packagingCost}
                                     onChange={val => setPackagingCost(val ?? 0)}
-                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus:outline-none"
+                                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-right text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/30 focus-visible:border-blue-500"
                                 />
                             </div>
                         </div>
@@ -1230,8 +1242,12 @@ function DailyLogTab({ onEdit, filterDate }: { onEdit: (sale: Sale) => void, fil
         return sortConfig.direction === 'asc' ? <ChevronUp className="w-3 h-3 text-blue-600" /> : <ChevronDown className="w-3 h-3 text-blue-600" />;
     };
 
+    if (!isLoaded) {
+        return <p role="status" className="p-8 text-center text-slate-500 animate-pulse">売上記録を読み込み中…</p>;
+    }
+
     if (highlightId && !linkedSale) {
-        return <p role="status" className="p-6 text-slate-600">{isLoaded ? "指定された売上記録が見つかりません。" : "売上記録を読み込み中…"}</p>;
+        return <p role="status" className="p-6 text-slate-600">指定された売上記録が見つかりません。</p>;
     }
 
     if (filteredSales.length === 0 && sales.length === 0) {

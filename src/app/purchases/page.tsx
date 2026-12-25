@@ -39,6 +39,7 @@ function PurchasesPageContent() {
     const showTrash = highlightId ? Boolean(linkedPurchase?.isTrashed) : showPurchaseTrash;
     const [isFaxModalOpen, setIsFaxModalOpen] = useState(false);
     const [faxTargetPurchase, setFaxTargetPurchase] = useState<Purchase | null>(null);
+    const [updatingPurchaseId, setUpdatingPurchaseId] = useState<string | null>(null);
 
     const handleOpenFaxModal = (purchase: Purchase | null = null) => {
         setFaxTargetPurchase(purchase);
@@ -166,6 +167,7 @@ function PurchasesPageContent() {
     };
 
     const handleToggleStatus = async (purchase: Purchase) => {
+        if (updatingPurchaseId === purchase.id) return;
         const currentIndex = PURCHASE_STATUS_ORDER.indexOf(purchase.status);
 
         let nextStatus: Purchase['status'];
@@ -208,37 +210,62 @@ function PurchasesPageContent() {
             }));
         }
 
-        updatePurchase(purchase.id, update);
+        setUpdatingPurchaseId(purchase.id);
+        try {
+            await updatePurchase(purchase.id, update);
+        } catch (err) {
+            console.error("Failed to toggle purchase status:", err);
+            showNotification("ステータスの更新に失敗しました。", "error");
+        } finally {
+            setUpdatingPurchaseId(null);
+        }
     };
 
     const handleQuickArrivalCheck = async (purchase: Purchase, checked: boolean) => {
+        if (updatingPurchaseId === purchase.id) return;
         const today = japanDate();
         if (checked) {
-            await updatePurchase(purchase.id, {
-                status: 'received',
-                receivedDate: purchase.receivedDate || today,
-                arrivalDate: purchase.arrivalDate || today,
-                items: (purchase.items || []).map(item => ({
-                    ...item,
-                    receivedQuantity: item.quantity,
-                })),
-            });
-            showNotification("入荷済みに更新し、在庫数へ反映しました。");
+            setUpdatingPurchaseId(purchase.id);
+            try {
+                await updatePurchase(purchase.id, {
+                    status: 'received',
+                    receivedDate: purchase.receivedDate || today,
+                    arrivalDate: purchase.arrivalDate || today,
+                    items: (purchase.items || []).map(item => ({
+                        ...item,
+                        receivedQuantity: item.quantity,
+                    })),
+                });
+                showNotification("入荷済みに更新し、在庫数へ反映しました。");
+            } catch (err) {
+                console.error("Failed to check arrival:", err);
+                showNotification("入荷反映に失敗しました。", "error");
+            } finally {
+                setUpdatingPurchaseId(null);
+            }
         } else {
             if (!await confirmDialog("入荷済みのチェックを外して「発注済」に戻しますか？反映された在庫数も差し戻されます。", { confirmLabel: "発注済に戻す", tone: "danger" })) {
                 return;
             }
-            await updatePurchase(purchase.id, {
-                status: 'ordered',
-                receivedDate: "",
-                arrivalDate: "",
-                paymentDate: "",
-                items: (purchase.items || []).map(item => ({
-                    ...item,
-                    receivedQuantity: 0,
-                })),
-            });
-            showNotification("入荷済みを解除し、在庫数を差し戻しました。");
+            setUpdatingPurchaseId(purchase.id);
+            try {
+                await updatePurchase(purchase.id, {
+                    status: 'ordered',
+                    receivedDate: "",
+                    arrivalDate: "",
+                    paymentDate: "",
+                    items: (purchase.items || []).map(item => ({
+                        ...item,
+                        receivedQuantity: 0,
+                    })),
+                });
+                showNotification("入荷済みを解除し、在庫数を差し戻しました。");
+            } catch (err) {
+                console.error("Failed to uncheck arrival:", err);
+                showNotification("入荷解除に失敗しました。", "error");
+            } finally {
+                setUpdatingPurchaseId(null);
+            }
         }
     };
 
@@ -500,18 +527,21 @@ function PurchasesPageContent() {
                                         <td className="p-5 text-center">
                                             <div className="flex flex-col items-center gap-1.5">
                                                 <button
+                                                    type="button"
+                                                    disabled={updatingPurchaseId === purchase.id}
                                                     onClick={() => handleToggleStatus(purchase)}
-                                                    className="transition-all hover:scale-105 active:scale-95"
+                                                    className="transition-all hover:scale-105 active:scale-95 disabled:opacity-50 disabled:cursor-wait"
                                                 >
                                                     {getStatusBadge(purchase.status)}
                                                 </button>
                                                 {!purchase.isTrashed && (
-                                                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer select-none hover:text-emerald-700">
+                                                    <label className={`inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 select-none ${updatingPurchaseId === purchase.id ? "opacity-50 cursor-wait" : "cursor-pointer hover:text-emerald-700"}`}>
                                                         <input
                                                             type="checkbox"
+                                                            disabled={updatingPurchaseId === purchase.id}
                                                             checked={purchase.status === 'received' || purchase.status === 'paid'}
                                                             onChange={(e) => handleQuickArrivalCheck(purchase, e.target.checked)}
-                                                            className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                                            className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer disabled:cursor-wait"
                                                         />
                                                         <span>入荷済</span>
                                                     </label>

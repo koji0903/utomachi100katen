@@ -10,7 +10,8 @@ const genAI = apiKey ? new GoogleGenerativeAI(apiKey) : null;
 const bodySchema = z.object({
     name: z.string().min(1).max(200),
     brand: z.string().min(1).max(200),
-}).passthrough();
+    features: z.string().max(4000).optional(),
+});
 
 export const POST = withAuth(async (req, ctx) => {
     if (!genAI) {

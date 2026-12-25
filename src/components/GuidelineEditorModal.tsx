@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { X, Plus, Trash2, Link as LinkIcon, BookOpen, Save, Bold, Heading1, Heading2, Heading3, List, Receipt } from "lucide-react";
 import { useStore, BusinessManual } from "@/lib/store";
 import { showNotification } from "@/lib/notifications";
+import { toSafeHttpUrl } from "@/lib/safeUrl";
 
 interface GuidelineEditorModalProps {
     isOpen: boolean;
@@ -193,8 +194,10 @@ export function GuidelineEditorModal({ isOpen, onClose, manual }: GuidelineEdito
             return parts.flatMap((part, i) => {
                 const linkMatch = part.match(/\[([^\]]+)\]\(([^)]+)\)/);
                 if (linkMatch) {
+                    const safeHref = toSafeHttpUrl(linkMatch[2]);
+                    if (!safeHref) return <span key={`l-${i}`} className="text-slate-500">{linkMatch[1]}</span>;
                     return (
-                        <a key={`l-${i}`} href={linkMatch[2]} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-bold">
+                        <a key={`l-${i}`} href={safeHref} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-bold">
                             {linkMatch[1]}
                         </a>
                     );

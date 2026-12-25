@@ -63,7 +63,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     }
 
     return (
-        <div className="flex h-screen bg-[#f8fafc] overflow-hidden text-slate-900 font-sans print:block print:h-auto print:overflow-visible print:bg-white">
+        <div className="flex h-dvh bg-[#f8fafc] overflow-hidden text-slate-900 font-sans print:block print:h-auto print:overflow-visible print:bg-white">
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:bg-[#1e3a8a] focus:text-white focus:rounded-xl focus:font-bold focus:shadow-lg"
+            >
+                メインコンテンツへスキップ
+            </a>
             <Sidebar 
                 isOpen={sidebarOpen} 
                 onClose={() => setSidebarOpen(false)} 
@@ -81,9 +87,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
                         >
                             <Menu className="w-6 h-6" />
                         </button>
-                        <h1 className="text-lg font-black text-[#1e3a8a] tracking-tight">
+                        <span className="text-lg font-black text-[#1e3a8a] tracking-tight">
                             ウトマチ百貨店
-                        </h1>
+                        </span>
                     </div>
                     {/* Mobile Search Button */}
                     <button

@@ -4,8 +4,9 @@
 import { japanDate } from "./businessDate";
 
 import { compareProducts } from "./productCatalog";
-import { useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import useSWR from "swr";
+import { showNotification } from "@/lib/notifications";
 import { collection, getDocs, doc, setDoc, deleteDoc, updateDoc, serverTimestamp, getDoc, writeBatch, increment, runTransaction } from "firebase/firestore";
 import type { DocumentData, DocumentReference, SetOptions, UpdateData } from "firebase/firestore";
 import { db } from "@/lib/firebase";
@@ -29,6 +30,8 @@ import {
 
 // 削除・復元アクションの連打による二重実行を防止するインフライトガード
 const inFlightTrashOps = new Set<string>();
+// 天気自動取得の多重・反復発火を防止するインフライトガード
+const inFlightWeatherKeys = new Set<string>();
 
 type InventoryWriter = {
     update(ref: DocumentReference, data: UpdateData<DocumentData>): void;
@@ -913,58 +916,63 @@ const swrConfig = {
     revalidateOnFocus: false, // Prevents unnecessary reads on window focus
     revalidateOnReconnect: false,
     revalidateIfStale: false, // Prevent background re-fetch storms on stale cache
-    shouldRetryOnError: false, // Stop repeated retries that freeze main thread
+    shouldRetryOnError: true, // Limited retry for transient network failures
+    errorRetryCount: 2,
+    errorRetryInterval: 3000,
     dedupingInterval: 300000, // 5 minute deduplication
 };
 
 export function useStore() {
     const { loading: isAuthLoading, user, isDemoMode } = useAuth();
+    const scopeKey = isAuthLoading ? null : (isDemoMode ? "demo" : (user?.uid ?? null));
+    const keyFor = (col: string): [string, boolean, string] | null =>
+        scopeKey ? [col, isDemoMode, scopeKey] : null;
 
     const checkDemoMode = () => {
         if (isDemoMode) {
-            alert("デモモードではデータの変更・保存はできません。実際の運用データには影響ありません。");
+            showNotification("デモモードではデータの変更・保存はできません。実際の運用データには影響ありません。", "error");
             return true;
         }
         return false;
     };
 
-    // Fetch data using SWR
-    const { data: brands = [], mutate: mutateBrands, isLoading: loadingBrands } = useSWR<Brand[]>(["brands", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Brand>(col, demo), swrConfig);
-    const { data: suppliers = [], mutate: mutateSuppliers, isLoading: loadingSuppliers } = useSWR<Supplier[]>(["suppliers", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Supplier>(col, demo), swrConfig);
-    const { data: products = [], mutate: mutateProducts, isLoading: loadingProducts } = useSWR<Product[]>(["products", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Product>(col, demo), swrConfig);
-    const { data: retailStores = [], mutate: mutateRetailStores, isLoading: loadingRetailStores } = useSWR<RetailStore[]>(["retailStores", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<RetailStore>(col, demo), swrConfig);
-    const { data: purchases = [], mutate: mutatePurchases, isLoading: loadingPurchases } = useSWR<Purchase[]>(["inbound_shipments", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Purchase>(col, demo), swrConfig);
-    const { data: sales = [], mutate: mutateSales, isLoading: loadingSales } = useSWR<Sale[]>(["sales", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Sale>(col, demo), swrConfig);
-    const { data: paymentRecords = [], mutate: mutatePaymentRecords, isLoading: loadingPayments } = useSWR<PaymentRecord[]>(["payment_records", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<PaymentRecord>(col, demo), swrConfig);
-    const { data: dailyReports = [], mutate: mutateDailyReports, isLoading: loadingReports } = useSWR<DailyReport[]>(["daily_reports", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<DailyReport>(col, demo), swrConfig);
-    const { data: issuedDocuments = [], mutate: mutateIssuedDocuments, isLoading: loadingIssuedDocuments } = useSWR<IssuedDocument[]>(["issued_documents", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<IssuedDocument>(col, demo), swrConfig);
-    const { data: dailyWeather = [], mutate: mutateDailyWeather } = useSWR<DailyWeather[]>(["daily_weather", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<DailyWeather>(col, demo), swrConfig);
-    const { data: invoicePayments = [], mutate: mutateInvoicePayments, isLoading: loadingInvoicePayments } = useSWR<InvoicePayment[]>(["invoice_payments", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<InvoicePayment>(col, demo), swrConfig);
-    const { data: rawTransactions = [], mutate: mutateTransactions } = useSWR<Transaction[]>(["transactions", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Transaction>(col, demo), swrConfig);
-    const { data: transactionItems = [], mutate: mutateTransactionItems } = useSWR<TransactionItem[]>(["transaction_items", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<TransactionItem>(col, demo), swrConfig);
-    const { data: spotRecipients = [], mutate: mutateSpotRecipients } = useSWR<SpotRecipient[]>(["spot_recipients", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<SpotRecipient>(col, demo), swrConfig);
-    const { data: challenges = [], mutate: mutateChallenges } = useSWR<BusinessChallenge[]>(["business_challenges", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<BusinessChallenge>(col, demo), swrConfig);
-    const { data: stockConversions = [], mutate: mutateStockConversions } = useSWR<StockConversion[]>(["stock_conversions", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<StockConversion>(col, demo), swrConfig);
-    const { data: activities = [], mutate: mutateActivities } = useSWR<Activity[]>(["activities", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Activity>(col, demo), swrConfig);
-    const { data: trash = [], mutate: mutateTrash } = useSWR<TrashItem[]>(["trash", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<TrashItem>(col, demo), swrConfig);
-    const { data: stockMovements = [], mutate: mutateStockMovements, isLoading: loadingStockMovements } = useSWR<StockMovement[]>(["stock_movements", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<StockMovement>(col, demo), swrConfig);
-    const { data: compositeProductions = [], mutate: mutateCompositeProductions } = useSWR<CompositeProduction[]>(["composite_productions", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<CompositeProduction>(col, demo), swrConfig);
-    const { data: inventoryAudits = [], mutate: mutateInventoryAudits } = useSWR<InventoryAudit[]>(["inventory_audits", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<InventoryAudit>(col, demo), swrConfig);
-    const { data: storeStocks = [], mutate: mutateStoreStocks } = useSWR<StoreStock[]>(["store_stocks", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<StoreStock>(col, demo), swrConfig);
-    const { data: storeStockMovements = [], mutate: mutateStoreStockMovements } = useSWR<StoreStockMovement[]>(["store_stock_movements", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<StoreStockMovement>(col, demo), swrConfig);
-    const { data: printArchives = [], mutate: mutatePrintArchives, isLoading: loadingPrintArchives } = useSWR<PrintArchive[]>(["print_archives", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<PrintArchive>(col, demo), swrConfig);
-    const { data: expenses = [], mutate: mutateExpenses, isLoading: loadingExpenses } = useSWR<Expense[]>(["expenses", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<Expense>(col, demo), swrConfig);
-    const { data: businessManuals = [], mutate: mutateBusinessManuals } = useSWR<BusinessManual[]>(["business_manuals", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<BusinessManual>(col, demo), swrConfig);
-    const { data: promotionTasks = [], mutate: mutatePromotionTasks } = useSWR<PromotionTask[]>(["seasonal_tasks", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<PromotionTask>(col, demo), swrConfig);
-    const { data: promotionEvents = [], mutate: mutatePromotionEvents } = useSWR<PromotionEvent[]>(["promotion_events", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<PromotionEvent>(col, demo), swrConfig);
-    const { data: workLogs = [], mutate: mutateWorkLogs, isLoading: loadingWorkLogs } = useSWR<WorkLog[]>(["workLogs", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<WorkLog>(col, demo), swrConfig);
-    const { data: fixedCosts = [], mutate: mutateFixedCosts, isLoading: loadingFixedCosts } = useSWR<FixedCost[]>(["fixedCosts", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<FixedCost>(col, demo), swrConfig);
-    const { data: mqSummaries = [], mutate: mutateMqSummaries, isLoading: loadingMqSummaries } = useSWR<MqSummary[]>(["mqSummaries", isDemoMode], ([col, demo]: [string, boolean]) => fetcher<MqSummary>(col, demo), swrConfig);
+    // Fetch data using SWR (scoped by auth uid / demo mode so caches never leak across accounts)
+    const { data: brands = [], mutate: mutateBrands, isLoading: loadingBrands, error: errorBrands } = useSWR<Brand[]>(keyFor("brands"), ([col, demo]: [string, boolean, string]) => fetcher<Brand>(col, demo), swrConfig);
+    const { data: suppliers = [], mutate: mutateSuppliers, isLoading: loadingSuppliers, error: errorSuppliers } = useSWR<Supplier[]>(keyFor("suppliers"), ([col, demo]: [string, boolean, string]) => fetcher<Supplier>(col, demo), swrConfig);
+    const { data: products = [], mutate: mutateProducts, isLoading: loadingProducts, error: errorProducts } = useSWR<Product[]>(keyFor("products"), ([col, demo]: [string, boolean, string]) => fetcher<Product>(col, demo), swrConfig);
+    const { data: retailStores = [], mutate: mutateRetailStores, isLoading: loadingRetailStores, error: errorRetailStores } = useSWR<RetailStore[]>(keyFor("retailStores"), ([col, demo]: [string, boolean, string]) => fetcher<RetailStore>(col, demo), swrConfig);
+    const { data: purchases = [], mutate: mutatePurchases, isLoading: loadingPurchases, error: errorPurchases } = useSWR<Purchase[]>(keyFor("inbound_shipments"), ([col, demo]: [string, boolean, string]) => fetcher<Purchase>(col, demo), swrConfig);
+    const { data: sales = [], mutate: mutateSales, isLoading: loadingSales, error: errorSales } = useSWR<Sale[]>(keyFor("sales"), ([col, demo]: [string, boolean, string]) => fetcher<Sale>(col, demo), swrConfig);
+    const { data: paymentRecords = [], mutate: mutatePaymentRecords, isLoading: loadingPayments, error: errorPayments } = useSWR<PaymentRecord[]>(keyFor("payment_records"), ([col, demo]: [string, boolean, string]) => fetcher<PaymentRecord>(col, demo), swrConfig);
+    const { data: dailyReports = [], mutate: mutateDailyReports, isLoading: loadingReports, error: errorReports } = useSWR<DailyReport[]>(keyFor("daily_reports"), ([col, demo]: [string, boolean, string]) => fetcher<DailyReport>(col, demo), swrConfig);
+    const { data: issuedDocuments = [], mutate: mutateIssuedDocuments, isLoading: loadingIssuedDocuments, error: errorIssuedDocuments } = useSWR<IssuedDocument[]>(keyFor("issued_documents"), ([col, demo]: [string, boolean, string]) => fetcher<IssuedDocument>(col, demo), swrConfig);
+    const { data: dailyWeather = [], mutate: mutateDailyWeather, error: errorDailyWeather } = useSWR<DailyWeather[]>(keyFor("daily_weather"), ([col, demo]: [string, boolean, string]) => fetcher<DailyWeather>(col, demo), swrConfig);
+    const { data: invoicePayments = [], mutate: mutateInvoicePayments, isLoading: loadingInvoicePayments, error: errorInvoicePayments } = useSWR<InvoicePayment[]>(keyFor("invoice_payments"), ([col, demo]: [string, boolean, string]) => fetcher<InvoicePayment>(col, demo), swrConfig);
+    const { data: rawTransactions = [], mutate: mutateTransactions, isLoading: loadingTransactions, error: errorTransactions } = useSWR<Transaction[]>(keyFor("transactions"), ([col, demo]: [string, boolean, string]) => fetcher<Transaction>(col, demo), swrConfig);
+    const { data: transactionItems = [], mutate: mutateTransactionItems, error: errorTransactionItems } = useSWR<TransactionItem[]>(keyFor("transaction_items"), ([col, demo]: [string, boolean, string]) => fetcher<TransactionItem>(col, demo), swrConfig);
+    const { data: spotRecipients = [], mutate: mutateSpotRecipients, error: errorSpotRecipients } = useSWR<SpotRecipient[]>(keyFor("spot_recipients"), ([col, demo]: [string, boolean, string]) => fetcher<SpotRecipient>(col, demo), swrConfig);
+    const { data: challenges = [], mutate: mutateChallenges, error: errorChallenges } = useSWR<BusinessChallenge[]>(keyFor("business_challenges"), ([col, demo]: [string, boolean, string]) => fetcher<BusinessChallenge>(col, demo), swrConfig);
+    const { data: stockConversions = [], mutate: mutateStockConversions, error: errorStockConversions } = useSWR<StockConversion[]>(keyFor("stock_conversions"), ([col, demo]: [string, boolean, string]) => fetcher<StockConversion>(col, demo), swrConfig);
+    const { data: activities = [], mutate: mutateActivities, error: errorActivities } = useSWR<Activity[]>(keyFor("activities"), ([col, demo]: [string, boolean, string]) => fetcher<Activity>(col, demo), swrConfig);
+    const { data: trash = [], mutate: mutateTrash, error: errorTrash } = useSWR<TrashItem[]>(keyFor("trash"), ([col, demo]: [string, boolean, string]) => fetcher<TrashItem>(col, demo), swrConfig);
+    const { data: stockMovements = [], mutate: mutateStockMovements, isLoading: loadingStockMovements, error: errorStockMovements } = useSWR<StockMovement[]>(keyFor("stock_movements"), ([col, demo]: [string, boolean, string]) => fetcher<StockMovement>(col, demo), swrConfig);
+    const { data: compositeProductions = [], mutate: mutateCompositeProductions, error: errorCompositeProductions } = useSWR<CompositeProduction[]>(keyFor("composite_productions"), ([col, demo]: [string, boolean, string]) => fetcher<CompositeProduction>(col, demo), swrConfig);
+    const { data: inventoryAudits = [], mutate: mutateInventoryAudits, isLoading: loadingInventoryAudits, error: errorInventoryAudits } = useSWR<InventoryAudit[]>(keyFor("inventory_audits"), ([col, demo]: [string, boolean, string]) => fetcher<InventoryAudit>(col, demo), swrConfig);
+    const { data: storeStocks = [], mutate: mutateStoreStocks, isLoading: loadingStoreStocks, error: errorStoreStocks } = useSWR<StoreStock[]>(keyFor("store_stocks"), ([col, demo]: [string, boolean, string]) => fetcher<StoreStock>(col, demo), swrConfig);
+    const { data: storeStockMovements = [], mutate: mutateStoreStockMovements, error: errorStoreStockMovements } = useSWR<StoreStockMovement[]>(keyFor("store_stock_movements"), ([col, demo]: [string, boolean, string]) => fetcher<StoreStockMovement>(col, demo), swrConfig);
+    const { data: printArchives = [], mutate: mutatePrintArchives, isLoading: loadingPrintArchives, error: errorPrintArchives } = useSWR<PrintArchive[]>(keyFor("print_archives"), ([col, demo]: [string, boolean, string]) => fetcher<PrintArchive>(col, demo), swrConfig);
+    const { data: expenses = [], mutate: mutateExpenses, isLoading: loadingExpenses, error: errorExpenses } = useSWR<Expense[]>(keyFor("expenses"), ([col, demo]: [string, boolean, string]) => fetcher<Expense>(col, demo), swrConfig);
+    const { data: businessManuals = [], mutate: mutateBusinessManuals, isLoading: loadingBusinessManuals, error: errorBusinessManuals } = useSWR<BusinessManual[]>(keyFor("business_manuals"), ([col, demo]: [string, boolean, string]) => fetcher<BusinessManual>(col, demo), swrConfig);
+    const { data: promotionTasks = [], mutate: mutatePromotionTasks, error: errorPromotionTasks } = useSWR<PromotionTask[]>(keyFor("seasonal_tasks"), ([col, demo]: [string, boolean, string]) => fetcher<PromotionTask>(col, demo), swrConfig);
+    const { data: promotionEvents = [], mutate: mutatePromotionEvents, error: errorPromotionEvents } = useSWR<PromotionEvent[]>(keyFor("promotion_events"), ([col, demo]: [string, boolean, string]) => fetcher<PromotionEvent>(col, demo), swrConfig);
+    const { data: workLogs = [], mutate: mutateWorkLogs, isLoading: loadingWorkLogs, error: errorWorkLogs } = useSWR<WorkLog[]>(keyFor("workLogs"), ([col, demo]: [string, boolean, string]) => fetcher<WorkLog>(col, demo), swrConfig);
+    const { data: fixedCosts = [], mutate: mutateFixedCosts, isLoading: loadingFixedCosts, error: errorFixedCosts } = useSWR<FixedCost[]>(keyFor("fixedCosts"), ([col, demo]: [string, boolean, string]) => fetcher<FixedCost>(col, demo), swrConfig);
+    const { data: mqSummaries = [], mutate: mutateMqSummaries, isLoading: loadingMqSummaries, error: errorMqSummaries } = useSWR<MqSummary[]>(keyFor("mqSummaries"), ([col, demo]: [string, boolean, string]) => fetcher<MqSummary>(col, demo), swrConfig);
 
     // Auto Report Config
-    const { data: reportConfig = DEFAULT_REPORT_CONFIG, mutate: mutateReportConfig } = useSWR<AutoReportConfig>(
-        ["auto_report_config", isDemoMode],
-        async ([, demo]: [string, boolean]) => {
+    const { data: reportConfig = DEFAULT_REPORT_CONFIG, mutate: mutateReportConfig, error: errorReportConfig } = useSWR<AutoReportConfig>(
+        keyFor("auto_report_config"),
+        async ([, demo]: [string, boolean, string]) => {
             if (demo) return DEFAULT_REPORT_CONFIG;
             const snap = await getDoc(doc(db, "settings", "auto_report"));
             if (snap.exists()) return { ...DEFAULT_REPORT_CONFIG, ...snap.data() } as AutoReportConfig;
@@ -974,9 +982,9 @@ export function useStore() {
     );
 
     // Company Settings — fetched once from Firestore doc (not a collection)
-    const { data: companySettings = DEFAULT_COMPANY_SETTINGS, mutate: mutateCompanySettings, isLoading: loadingCompanySettings } = useSWR<CompanySettings>(
-        ["company_settings", isDemoMode],
-        async ([, demo]: [string, boolean]) => {
+    const { data: companySettings = DEFAULT_COMPANY_SETTINGS, mutate: mutateCompanySettings, isLoading: loadingCompanySettings, error: errorCompanySettings } = useSWR<CompanySettings>(
+        keyFor("company_settings"),
+        async ([, demo]: [string, boolean, string]) => {
             if (demo) return DEFAULT_COMPANY_SETTINGS;
             const snap = await getDoc(doc(db, "company_settings", "main"));
             if (snap.exists()) return { ...DEFAULT_COMPANY_SETTINGS, ...snap.data() } as CompanySettings;
@@ -985,33 +993,47 @@ export function useStore() {
         { ...swrConfig, revalidateOnFocus: false }
     );
 
-    const isLoadedComputed = !loadingBrands && !loadingSuppliers && !loadingProducts && !loadingRetailStores && !loadingPurchases && !loadingSales && !loadingPayments && !loadingReports && !loadingIssuedDocuments && !loadingInvoicePayments && !loadingStockMovements && !loadingPrintArchives && !loadingWorkLogs && !loadingFixedCosts && !loadingMqSummaries && !loadingCompanySettings;
+    const storeError: Error | null = (
+        errorBrands || errorSuppliers || errorProducts || errorRetailStores || errorPurchases ||
+        errorSales || errorPayments || errorReports || errorIssuedDocuments || errorDailyWeather ||
+        errorInvoicePayments || errorTransactions || errorTransactionItems || errorSpotRecipients ||
+        errorChallenges || errorStockConversions || errorActivities || errorTrash ||
+        errorStockMovements || errorCompositeProductions || errorInventoryAudits || errorStoreStocks ||
+        errorStoreStockMovements || errorPrintArchives || errorExpenses || errorBusinessManuals ||
+        errorPromotionTasks || errorPromotionEvents || errorWorkLogs || errorFixedCosts ||
+        errorMqSummaries || errorReportConfig || errorCompanySettings || null
+    );
+
+    const isLoadedComputed = !loadingBrands && !loadingSuppliers && !loadingProducts && !loadingRetailStores && !loadingPurchases && !loadingSales && !loadingPayments && !loadingReports && !loadingIssuedDocuments && !loadingInvoicePayments && !loadingStockMovements && !loadingPrintArchives && !loadingExpenses && !loadingTransactions && !loadingInventoryAudits && !loadingStoreStocks && !loadingBusinessManuals && !loadingWorkLogs && !loadingFixedCosts && !loadingMqSummaries && !loadingCompanySettings;
 
     const isLoaded = !isAuthLoading && Boolean(user || isDemoMode) && isLoadedComputed;
 
     const updateReportConfig = async (data: Partial<AutoReportConfig>) => {
         if (checkDemoMode()) return;
-        const newConfig = { ...reportConfig, ...data, updatedAt: serverTimestamp() };
-        mutateReportConfig(newConfig as AutoReportConfig, false);
-        await setDoc(doc(db, "settings", "auto_report"), newConfig, { merge: true });
-        mutateReportConfig();
+        const localConfig = { ...reportConfig, ...data, updatedAt: new Date().toISOString() } as AutoReportConfig;
+        await setDoc(doc(db, "settings", "auto_report"), { ...reportConfig, ...data, updatedAt: serverTimestamp() }, { merge: true });
+        await mutateReportConfig(localConfig, { revalidate: false });
     };
 
     // --- Activity Logging Helper ---
     const logActivity = async (activity: Omit<Activity, "id" | "createdAt">) => {
         if (isDemoMode) return; // Silent return for activity logging
         const newRef = doc(collection(db, "activities"));
-        const newActivity = {
-            id: newRef.id,
+        const enriched = {
             ...activity,
+            userId: activity.userId ?? user?.uid,
+            userName: activity.userName ?? user?.displayName ?? user?.email ?? undefined,
+        };
+        const newActivity: Activity = {
+            id: newRef.id,
+            ...enriched,
             createdAt: new Date().toISOString()
         };
-        mutateActivities([newActivity, ...activities], false);
         await setDoc(newRef, {
-            ...activity,
+            ...enriched,
             createdAt: serverTimestamp()
         });
-        mutateActivities();
+        await mutateActivities((prev = []) => [newActivity, ...prev], { revalidate: false });
     };
 
     // --- Brand Actions ---
@@ -1019,33 +1041,32 @@ export function useStore() {
         if (checkDemoMode()) return;
         const newRef = doc(collection(db, "brands"));
         const newBrand = { id: newRef.id, ...brandData };
-        mutateBrands([newBrand, ...brands], false);
         await setDoc(newRef, brandData);
-        mutateBrands();
+        await mutateBrands((prev = []) => [newBrand, ...prev], { revalidate: false });
     };
 
     const updateBrand = async (id: string, data: Partial<Omit<Brand, "id">>) => {
         if (checkDemoMode()) return;
-        mutateBrands(brands.map((b) => (b.id === id ? { ...b, ...data } : b)), false);
         await updateDoc(doc(db, "brands", id), data);
-        mutateBrands();
+        await mutateBrands((prev = []) => prev.map((b) => (b.id === id ? { ...b, ...data } : b)), { revalidate: false });
     };
 
     const deleteBrand = async (id: string) => {
         if (checkDemoMode()) return;
         await updateDoc(doc(db, "brands", id), { isTrashed: true });
-        mutateBrands();
+        await mutateBrands((prev = []) => prev.map((b) => (b.id === id ? { ...b, isTrashed: true } : b)), { revalidate: false });
     };
 
     const restoreBrand = async (id: string) => {
         if (checkDemoMode()) return;
         await updateDoc(doc(db, "brands", id), { isTrashed: false });
-        mutateBrands();
+        await mutateBrands((prev = []) => prev.map((b) => (b.id === id ? { ...b, isTrashed: false } : b)), { revalidate: false });
     };
 
     const permanentlyDeleteBrand = async (id: string) => {
+        if (checkDemoMode()) return;
         await deleteDoc(doc(db, "brands", id));
-        mutateBrands();
+        await mutateBrands((prev = []) => prev.filter((b) => b.id !== id), { revalidate: false });
     };
 
     // --- Product Actions ---
@@ -1131,18 +1152,19 @@ export function useStore() {
             title: `商品をゴミ箱に移動しました`,
             detail: product?.name || id
         });
-        mutateProducts();
+        await mutateProducts((prev = []) => prev.map((p) => (p.id === id ? { ...p, isTrashed: true } : p)), { revalidate: false });
     };
 
     const restoreProduct = async (id: string) => {
         if (checkDemoMode()) return;
         await updateDoc(doc(db, "products", id), { isTrashed: false });
-        mutateProducts();
+        await mutateProducts((prev = []) => prev.map((p) => (p.id === id ? { ...p, isTrashed: false } : p)), { revalidate: false });
     };
 
     const permanentlyDeleteProduct = async (id: string) => {
+        if (checkDemoMode()) return;
         await deleteDoc(doc(db, "products", id));
-        mutateProducts();
+        await mutateProducts((prev = []) => prev.filter((p) => p.id !== id), { revalidate: false });
     };
 
     // --- Supplier Actions ---
@@ -1150,41 +1172,40 @@ export function useStore() {
         if (checkDemoMode()) return;
         const newRef = doc(collection(db, "suppliers"));
         const newSupplier = { id: newRef.id, ...supplierData };
-        mutateSuppliers([...suppliers, newSupplier], false);
         await setDoc(newRef, supplierData);
-        mutateSuppliers();
+        await mutateSuppliers((prev = []) => [...prev, newSupplier], { revalidate: false });
     };
 
     const updateSupplier = async (id: string, supplierUpdate: Partial<Omit<Supplier, "id">>) => {
         if (checkDemoMode()) return;
-        mutateSuppliers(suppliers.map((s) => (s.id === id ? { ...s, ...supplierUpdate } : s)), false);
         const docRef = doc(db, "suppliers", id);
         await updateDoc(docRef, supplierUpdate);
-        mutateSuppliers();
+        await mutateSuppliers((prev = []) => prev.map((s) => (s.id === id ? { ...s, ...supplierUpdate } : s)), { revalidate: false });
     };
 
     const deleteSupplier = async (id: string) => {
         if (checkDemoMode()) return;
         await updateDoc(doc(db, "suppliers", id), { isTrashed: true });
-        mutateSuppliers();
+        await mutateSuppliers((prev = []) => prev.map((s) => (s.id === id ? { ...s, isTrashed: true } : s)), { revalidate: false });
     };
 
     const restoreSupplier = async (id: string) => {
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, "suppliers", id), { isTrashed: false });
-        mutateSuppliers();
+        await mutateSuppliers((prev = []) => prev.map((s) => (s.id === id ? { ...s, isTrashed: false } : s)), { revalidate: false });
     };
 
     const permanentlyDeleteSupplier = async (id: string) => {
+        if (checkDemoMode()) return;
         await deleteDoc(doc(db, "suppliers", id));
-        mutateSuppliers();
+        await mutateSuppliers((prev = []) => prev.filter((s) => s.id !== id), { revalidate: false });
     };
 
     // --- RetailStore Actions ---
     const addRetailStore = async (storeData: Omit<RetailStore, "id" | "createdAt" | "updatedAt">) => {
         if (checkDemoMode()) return;
         const newRef = doc(collection(db, "retailStores"));
-        const newStore = { id: newRef.id, ...storeData, createdAt: new Date().toISOString() };
-        mutateRetailStores([...retailStores, newStore as RetailStore], false);
+        const newStore = { id: newRef.id, ...storeData, createdAt: new Date().toISOString() } as RetailStore;
         await setDoc(newRef, {
             ...storeData,
             createdAt: serverTimestamp(),
@@ -1194,12 +1215,11 @@ export function useStore() {
             category: 'store',
             title: `店舗「${storeData.name}」を登録しました`,
         });
-        mutateRetailStores();
+        await mutateRetailStores((prev = []) => [...prev, newStore], { revalidate: false });
     };
 
     const updateRetailStore = async (id: string, storeUpdate: Partial<Omit<RetailStore, "id" | "updatedAt">>) => {
         if (checkDemoMode()) return;
-        mutateRetailStores(retailStores.map((s) => (s.id === id ? { ...s, ...storeUpdate } : s)), false);
         const docRef = doc(db, "retailStores", id);
         await updateDoc(docRef, {
             ...storeUpdate,
@@ -1211,13 +1231,13 @@ export function useStore() {
             title: `店舗情報を更新しました`,
             detail: retailStores.find(s => s.id === id)?.name
         });
-        mutateRetailStores();
+        await mutateRetailStores((prev = []) => prev.map((s) => (s.id === id ? { ...s, ...storeUpdate } : s)), { revalidate: false });
     };
 
     const deleteRetailStore = async (id: string) => {
         if (checkDemoMode()) return;
         await updateDoc(doc(db, "retailStores", id), { isTrashed: true });
-        mutateRetailStores();
+        await mutateRetailStores((prev = []) => prev.map((s) => (s.id === id ? { ...s, isTrashed: true } : s)), { revalidate: false });
     };
 
     const restoreRetailStore = async (id: string) => {
@@ -2339,19 +2359,29 @@ export function useStore() {
 
     // --- Transaction Actions ---
     const transactions = useMemo(() => {
-        const activeInvoiceIds = new Set(issuedDocuments
-            .filter(document => document.type === 'invoice' && document.status !== 'draft' && !document.isTrashed)
-            .map(document => document.id));
-        const trackedTransactionIds = new Set(issuedDocuments
-            .filter(document => document.type === 'invoice' && document.paymentUpdatedAt)
-            .map(document => document.transactionId));
-        const invoiceTransactionIds = new Map(issuedDocuments
-            .filter(document => document.type === 'invoice')
-            .map(document => [document.id, document.transactionId]));
+        const activeInvoiceIds = new Set<string>();
+        const trackedTransactionIds = new Set<string>();
+        const invoiceTransactionIds = new Map<string, string | undefined>();
+        for (const document of issuedDocuments) {
+            if (document.type !== 'invoice') continue;
+            invoiceTransactionIds.set(document.id, document.transactionId);
+            if (document.status !== 'draft' && !document.isTrashed) {
+                activeInvoiceIds.add(document.id);
+            }
+            if (document.paymentUpdatedAt && document.transactionId) {
+                trackedTransactionIds.add(document.transactionId);
+            }
+        }
+        const paymentsByTransactionId = new Map<string, InvoicePayment[]>();
+        for (const payment of invoicePayments) {
+            const txId = invoiceTransactionIds.get(payment.invoiceId) ?? payment.transactionId;
+            if (!txId) continue;
+            const list = paymentsByTransactionId.get(txId);
+            if (list) list.push(payment);
+            else paymentsByTransactionId.set(txId, [payment]);
+        }
         return rawTransactions.map(transaction => {
-            const payments = invoicePayments.filter(payment =>
-                (invoiceTransactionIds.get(payment.invoiceId) ?? payment.transactionId) === transaction.id
-            );
+            const payments = paymentsByTransactionId.get(transaction.id) ?? [];
             const hasPaymentHistory = payments.length > 0 || trackedTransactionIds.has(transaction.id);
             const summary = getTransactionPaymentSummary(
                 transaction.totalAmount, hasPaymentHistory ? 0 : transaction.paidAmount || 0, payments, activeInvoiceIds,
@@ -2518,67 +2548,73 @@ export function useStore() {
         const existing = spotRecipients.find(r => r.name.trim() === data.name.trim());
         if (existing) {
             const updated = { ...existing, ...data, isTrashed: false, lastUsedAt: new Date().toISOString() };
-            mutateSpotRecipients(spotRecipients.map(r => r.id === existing.id ? updated : r), false);
             await updateDoc(doc(db, 'spot_recipients', existing.id), {
                 ...cleanObject(data),
                 isTrashed: false,
                 lastUsedAt: serverTimestamp(),
             });
-            mutateSpotRecipients();
+            await mutateSpotRecipients((prev = []) => prev.map(r => r.id === existing.id ? updated : r), { revalidate: false });
             return updated;
         }
         const newRef = doc(collection(db, 'spot_recipients'));
         const newRecipient: SpotRecipient = { id: newRef.id, ...data, lastUsedAt: new Date().toISOString(), createdAt: new Date().toISOString() };
-        mutateSpotRecipients([newRecipient, ...spotRecipients], false);
         await setDoc(newRef, { ...data, lastUsedAt: serverTimestamp(), createdAt: serverTimestamp() });
-        mutateSpotRecipients();
+        await mutateSpotRecipients((prev = []) => [newRecipient, ...prev], { revalidate: false });
         return newRecipient;
     };
 
     const updateSpotRecipient = async (id: string, data: Partial<Omit<SpotRecipient, 'id' | 'createdAt'>>) => {
-        mutateSpotRecipients(spotRecipients.map(r => r.id === id ? { ...r, ...data } : r), false);
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, 'spot_recipients', id), cleanObject(data));
-        mutateSpotRecipients();
+        await mutateSpotRecipients((prev = []) => prev.map(r => r.id === id ? { ...r, ...data } : r), { revalidate: false });
     };
 
     const deleteSpotRecipient = async (id: string) => {
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, 'spot_recipients', id), { isTrashed: true });
-        mutateSpotRecipients();
+        await mutateSpotRecipients((prev = []) => prev.map(r => r.id === id ? { ...r, isTrashed: true } : r), { revalidate: false });
     };
 
     const restoreSpotRecipient = async (id: string) => {
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, 'spot_recipients', id), { isTrashed: false });
-        mutateSpotRecipients();
+        await mutateSpotRecipients((prev = []) => prev.map(r => r.id === id ? { ...r, isTrashed: false } : r), { revalidate: false });
     };
 
     const permanentlyDeleteSpotRecipient = async (id: string) => {
+        if (checkDemoMode()) return;
         await deleteDoc(doc(db, 'spot_recipients', id));
-        mutateSpotRecipients();
+        await mutateSpotRecipients((prev = []) => prev.filter(r => r.id !== id), { revalidate: false });
     };
 
     const permanentlyDeleteAllSpotRecipients = async () => {
-        const batch = writeBatch(db);
-        spotRecipients.forEach(r => {
-            batch.delete(doc(db, 'spot_recipients', r.id));
-        });
-        await batch.commit();
-        mutateSpotRecipients([]);
+        if (checkDemoMode()) return;
+        const CHUNK_SIZE = 400;
+        for (let i = 0; i < spotRecipients.length; i += CHUNK_SIZE) {
+            const batch = writeBatch(db);
+            for (const r of spotRecipients.slice(i, i + CHUNK_SIZE)) {
+                batch.delete(doc(db, 'spot_recipients', r.id));
+            }
+            await batch.commit();
+        }
+        await mutateSpotRecipients([], { revalidate: false });
     };
 
     // --- Business Challenge Actions ---
     const addChallenge = async (data: Omit<BusinessChallenge, 'id' | 'createdAt'>) => {
+        if (checkDemoMode()) return;
         const newRef = doc(collection(db, 'business_challenges'));
         const newChallenge: BusinessChallenge = {
             id: newRef.id,
             ...data,
             createdAt: new Date().toISOString()
         };
-        mutateChallenges([newChallenge, ...challenges], false);
         await setDoc(newRef, { ...data, createdAt: serverTimestamp() });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => [newChallenge, ...prev], { revalidate: false });
     };
 
     const addChallengeComment = async (id: string, comment: Omit<ChallengeComment, 'id' | 'createdAt'>) => {
+        if (checkDemoMode()) return;
         const challenge = (challenges || []).find(c => c.id === id);
         if (!challenge) return;
 
@@ -2590,15 +2626,15 @@ export function useStore() {
 
         const updatedComments = [...(challenge.comments || []), newComment];
         
-        mutateChallenges(challenges.map(c => c.id === id ? { ...c, comments: updatedComments } : c), false);
         await updateDoc(doc(db, "business_challenges", id), { 
             comments: updatedComments,
             updatedAt: serverTimestamp()
         });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === id ? { ...c, comments: updatedComments } : c), { revalidate: false });
     };
 
     const updateChallengeComment = async (challengeId: string, commentId: string, content: string) => {
+        if (checkDemoMode()) return;
         const challenge = (challenges || []).find(c => c.id === challengeId);
         if (!challenge || !challenge.comments) return;
 
@@ -2606,70 +2642,84 @@ export function useStore() {
             c.id === commentId ? { ...c, content, updatedAt: new Date().toISOString() } : c
         );
 
-        mutateChallenges(challenges.map(c => c.id === challengeId ? { ...c, comments: updatedComments } : c), false);
         await updateDoc(doc(db, "business_challenges", challengeId), {
             comments: updatedComments,
             updatedAt: serverTimestamp()
         });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === challengeId ? { ...c, comments: updatedComments } : c), { revalidate: false });
     };
 
     const deleteChallengeComment = async (challengeId: string, commentId: string) => {
+        if (checkDemoMode()) return;
         const challenge = (challenges || []).find(c => c.id === challengeId);
         if (!challenge || !challenge.comments) return;
 
         const updatedComments = challenge.comments.filter(c => c.id !== commentId);
 
-        mutateChallenges(challenges.map(c => c.id === challengeId ? { ...c, comments: updatedComments } : c), false);
         await updateDoc(doc(db, "business_challenges", challengeId), {
             comments: updatedComments,
             updatedAt: serverTimestamp()
         });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === challengeId ? { ...c, comments: updatedComments } : c), { revalidate: false });
     };
 
     const updateChallenge = async (id: string, data: Partial<Omit<BusinessChallenge, 'id' | 'createdAt'>>) => {
-        mutateChallenges(challenges.map(c => c.id === id ? { ...c, ...data, updatedAt: new Date().toISOString() } : c), false);
+        if (checkDemoMode()) return;
+        const now = new Date().toISOString();
         await updateDoc(doc(db, 'business_challenges', id), { ...cleanObject(data), updatedAt: serverTimestamp() });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === id ? { ...c, ...data, updatedAt: now } : c), { revalidate: false });
     };
 
     const deleteChallenge = async (id: string) => {
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, 'business_challenges', id), { isTrashed: true });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === id ? { ...c, isTrashed: true } : c), { revalidate: false });
     };
 
     const restoreChallenge = async (id: string) => {
+        if (checkDemoMode()) return;
         await updateDoc(doc(db, 'business_challenges', id), { isTrashed: false });
-        mutateChallenges();
+        await mutateChallenges((prev = []) => prev.map(c => c.id === id ? { ...c, isTrashed: false } : c), { revalidate: false });
     };
 
     const permanentlyDeleteChallenge = async (id: string) => {
-        if (!checkDemoMode()) {
-            await deleteDoc(doc(db, 'business_challenges', id));
-        }
-        mutateChallenges();
+        if (checkDemoMode()) return;
+        await deleteDoc(doc(db, 'business_challenges', id));
+        await mutateChallenges((prev = []) => prev.filter(c => c.id !== id), { revalidate: false });
     };
 
     // --- Daily Weather Actions ---
     const saveDailyWeather = async (data: Omit<DailyWeather, "updatedAt">) => {
+        if (isDemoMode) return;
         const docRef = doc(db, "daily_weather", data.id);
+        const now = new Date().toISOString();
         await setDoc(docRef, {
             ...data,
             updatedAt: serverTimestamp(),
         });
-        mutateDailyWeather();
+        const localRecord: DailyWeather = { ...data, updatedAt: now };
+        await mutateDailyWeather(
+            (prev = []) => (prev.some(w => w.id === data.id) ? prev.map(w => w.id === data.id ? localRecord : w) : [localRecord, ...prev]),
+            { revalidate: false }
+        );
     };
 
-    const fetchAndSaveWeatherIfNeeded = async (storeId: string, lat: number, lng: number, date: string) => {
+    const dailyWeatherRef = useRef(dailyWeather);
+    dailyWeatherRef.current = dailyWeather;
+
+    const saveDailyWeatherRef = useRef(saveDailyWeather);
+    saveDailyWeatherRef.current = saveDailyWeather;
+
+    const fetchAndSaveWeatherIfNeeded = useCallback(async (storeId: string, lat: number, lng: number, date: string) => {
         if (isDemoMode) return;
         const today = japanDate();
-        if (!date) date = today;
+        const targetDate = date || today;
 
-        const weatherId = `${storeId}_${date}`;
-        if (dailyWeather.some(w => w.id === weatherId)) {
+        const weatherId = `${storeId}_${targetDate}`;
+        if (dailyWeatherRef.current.some(w => w.id === weatherId) || inFlightWeatherKeys.has(weatherId)) {
             return;
         }
+        inFlightWeatherKeys.add(weatherId);
 
         try {
             const res = await apiFetch(`/api/weather?lat=${lat}&lon=${lng}`);
@@ -2677,10 +2727,10 @@ export function useStore() {
             const data = await res.json();
 
             if (data.weather) {
-                await saveDailyWeather({
+                await saveDailyWeatherRef.current({
                     id: weatherId,
                     storeId,
-                    date,
+                    date: targetDate,
                     weather: data.weather,
                     weatherMain: data.main,
                     temp: data.temp,
@@ -2693,8 +2743,10 @@ export function useStore() {
         } catch (error) {
             if (error instanceof DemoModeError) return;
             console.error("Failed to fetch/save weather automatically:", error);
+        } finally {
+            inFlightWeatherKeys.delete(weatherId);
         }
-    };
+    }, [isDemoMode]);
 
     // --- Trash Actions ---
     const moveToTrash = async (originalId: string, collectionName: string, data: any, label: string) => {
@@ -3181,10 +3233,11 @@ export function useStore() {
             }
         });
 
-        // 取引(Transaction)から顧客情報を紐付ける
+        // 取引(Transaction)から顧客情報を紐付ける（O(1) Map ルックアップ）
+        const transactionById = new Map(transactions.map(t => [t.id, t]));
         const mappedResult = result.map(s => {
             if (s.transactionId) {
-                const tx = transactions.find(t => t.id === s.transactionId);
+                const tx = transactionById.get(s.transactionId);
                 if (tx) {
                     return {
                         ...s,
@@ -3203,8 +3256,18 @@ export function useStore() {
     }, [sales, issuedDocuments, transactions, retailStores]);
 
     const catalogProducts = useMemo(() => [...products].sort(compareProducts), [products]);
+    const sortedDailyReports = useMemo(
+        () => (dailyReports ?? []).slice().sort((a, b) => b.date.localeCompare(a.date)),
+        [dailyReports]
+    );
+    const activePromotionEvents = useMemo(
+        () => (promotionEvents ?? []).filter(e => !e.isTrashed),
+        [promotionEvents]
+    );
+
     return {
         isLoaded,
+        storeError,
         companySettings,
         saveCompanySettings,
         brands,
@@ -3234,7 +3297,7 @@ export function useStore() {
         updateSale,
         deleteSale,
         setSupplierPaymentStatus,
-        dailyReports: (dailyReports ?? []).slice().sort((a, b) => b.date.localeCompare(a.date)),
+        dailyReports: sortedDailyReports,
         addDailyReport,
         updateDailyReport,
         deleteDailyReport,
@@ -3351,41 +3414,46 @@ export function useStore() {
         // Expenses
         expenses,
         addExpense: async (data: Omit<Expense, "id" | "createdAt" | "updatedAt">) => {
+            if (checkDemoMode()) return "";
             const newRef = doc(collection(db, "expenses"));
+            const now = new Date().toISOString();
             const newExpense: Expense = {
                 id: newRef.id,
                 ...data,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString()
+                createdAt: now,
+                updatedAt: now
             };
-            mutateExpenses([newExpense, ...expenses], false);
             await setDoc(newRef, {
                 ...data,
                 createdAt: serverTimestamp(),
                 updatedAt: serverTimestamp()
             });
-            mutateExpenses();
+            await mutateExpenses((prev = []) => [newExpense, ...prev], { revalidate: false });
             return newRef.id;
         },
         updateExpense: async (id: string, data: Partial<Omit<Expense, "id" | "createdAt" | "updatedAt">>) => {
-            mutateExpenses(expenses.map(e => e.id === id ? { ...e, ...data, updatedAt: new Date().toISOString() } : e), false);
+            if (checkDemoMode()) return;
+            const now = new Date().toISOString();
             await updateDoc(doc(db, "expenses", id), {
                 ...data,
                 updatedAt: serverTimestamp()
             });
-            mutateExpenses();
+            await mutateExpenses((prev = []) => prev.map(e => e.id === id ? { ...e, ...data, updatedAt: now } : e), { revalidate: false });
         },
         deleteExpense: async (id: string) => {
+            if (checkDemoMode()) return;
             await updateDoc(doc(db, "expenses", id), { isTrashed: true });
-            mutateExpenses();
+            await mutateExpenses((prev = []) => prev.map(e => e.id === id ? { ...e, isTrashed: true } : e), { revalidate: false });
         },
         restoreExpense: async (id: string) => {
+            if (checkDemoMode()) return;
             await updateDoc(doc(db, "expenses", id), { isTrashed: false });
-            mutateExpenses();
+            await mutateExpenses((prev = []) => prev.map(e => e.id === id ? { ...e, isTrashed: false } : e), { revalidate: false });
         },
         permanentlyDeleteExpense: async (id: string) => {
+            if (checkDemoMode()) return;
             await deleteDoc(doc(db, "expenses", id));
-            mutateExpenses();
+            await mutateExpenses((prev = []) => prev.filter(e => e.id !== id), { revalidate: false });
         },
         // Business Manuals
         businessManuals,
@@ -3414,26 +3482,23 @@ export function useStore() {
                 isCompleted: !task.isCompleted, 
                 updatedAt: new Date().toISOString() 
             };
-            
-            // Optimistic update
-            const newTasks = promotionTasks.some(t => t.id === task.id)
-                ? promotionTasks.map(t => t.id === task.id ? { ...t, ...taskWithUpdate } : t)
-                : [...promotionTasks, taskWithUpdate as PromotionTask];
-                
-            mutatePromotionTasks(newTasks, false);
-            
             await setDoc(doc(db, "seasonal_tasks", task.id), {
                 ...taskWithUpdate,
                 updatedAt: serverTimestamp()
             }, { merge: true });
-            
-            mutatePromotionTasks();
+            await mutatePromotionTasks((prev = []) =>
+                prev.some(t => t.id === task.id)
+                    ? prev.map(t => t.id === task.id ? { ...t, ...taskWithUpdate } : t)
+                    : [...prev, taskWithUpdate as PromotionTask],
+                { revalidate: false }
+            );
         },
         mutatePromotionTasks,
 
         // Promotion Events (Custom & Overrides)
-        promotionEvents: (promotionEvents ?? []).filter(e => !e.isTrashed),
+        promotionEvents: activePromotionEvents,
         savePromotionEvent: async (event: Omit<PromotionEvent, 'createdAt'>) => {
+            if (checkDemoMode()) return;
             const now = new Date().toISOString();
             const eventWithUpdate = { 
                 ...event, 
@@ -3441,18 +3506,13 @@ export function useStore() {
                 updatedAt: now 
             };
             const col = "promotion_events";
-            
-            const newEvents = promotionEvents.some(e => e.id === event.id)
-                ? promotionEvents.map(e => e.id === event.id ? { ...e, ...eventWithUpdate } : e)
-                : [...promotionEvents, eventWithUpdate as PromotionEvent];
-            
-            mutatePromotionEvents(newEvents, false);
-            if (checkDemoMode()) return;
-            try {
-                await setDoc(doc(db, col, event.id), { ...eventWithUpdate, isTrashed: false }, { merge: true });
-            } finally {
-                mutatePromotionEvents();
-            }
+            await setDoc(doc(db, col, event.id), { ...eventWithUpdate, isTrashed: false }, { merge: true });
+            await mutatePromotionEvents((prev = []) =>
+                prev.some(e => e.id === event.id)
+                    ? prev.map(e => e.id === event.id ? { ...e, ...eventWithUpdate, isTrashed: false } : e)
+                    : [...prev, { ...eventWithUpdate, isTrashed: false } as PromotionEvent],
+                { revalidate: false }
+            );
         },
         deletePromotionEvent: async (id: string) => {
             const col = "promotion_events";
@@ -3469,36 +3529,34 @@ export function useStore() {
         workLogs,
         mutateWorkLogs,
         addWorkLog: async (data: Omit<WorkLog, "id" | "createdAt">) => {
+            if (checkDemoMode()) return "";
             const newRef = doc(collection(db, "workLogs"));
             const newLog: WorkLog = {
                 id: newRef.id,
                 ...data,
                 createdAt: new Date().toISOString()
             };
-            mutateWorkLogs([newLog, ...workLogs], false);
-            if (checkDemoMode()) return newRef.id;
             await setDoc(newRef, {
                 ...data,
                 createdAt: serverTimestamp()
             });
-            mutateWorkLogs();
+            await mutateWorkLogs((prev = []) => [newLog, ...prev], { revalidate: false });
             return newRef.id;
         },
         updateWorkLog: async (id: string, data: Partial<Omit<WorkLog, "id" | "createdAt">>) => {
-            mutateWorkLogs(workLogs.map(l => l.id === id ? { ...l, ...data } : l), false);
             if (checkDemoMode()) return;
             await updateDoc(doc(db, "workLogs", id), data);
-            mutateWorkLogs();
+            await mutateWorkLogs((prev = []) => prev.map(l => l.id === id ? { ...l, ...data } : l), { revalidate: false });
         },
         deleteWorkLog: async (id: string) => {
-            mutateWorkLogs(workLogs.filter(l => l.id !== id), false);
             if (checkDemoMode()) return;
             await deleteDoc(doc(db, "workLogs", id));
-            mutateWorkLogs();
+            await mutateWorkLogs((prev = []) => prev.filter(l => l.id !== id), { revalidate: false });
         },
         fixedCosts,
         mutateFixedCosts,
         saveFixedCosts: async (data: Omit<FixedCost, "createdAt" | "updatedAt">) => {
+            if (checkDemoMode()) return;
             const docRef = doc(db, "fixedCosts", data.id);
             const now = new Date().toISOString();
             const record = {
@@ -3506,10 +3564,6 @@ export function useStore() {
                 createdAt: now,
                 updatedAt: now
             };
-            const newCosts = fixedCosts.some(c => c.id === data.id)
-                ? fixedCosts.map(c => c.id === data.id ? record : c)
-                : [...fixedCosts, record];
-            mutateFixedCosts(newCosts, false);
 
             // Mapping FixedCost aggregate fields to template categories from Basic Settings
             const fieldMappings: Record<string, string[]> = {
@@ -3531,6 +3585,7 @@ export function useStore() {
             let newExpenses = [...(expenses || [])];
             const targetDate = `${data.targetMonth}-01`;
             const activeSyncedExpenseIds = new Set<string>();
+            const batchOps: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
 
             // Process each FixedCost field to generate proportional allocations or default fallbacks
             for (const [fieldKey, categories] of Object.entries(fieldMappings)) {
@@ -3540,7 +3595,6 @@ export function useStore() {
 
                 if (totalAmount > 0) {
                     if (fieldTemplates.length === 0) {
-                        // Fallback: Create a single default expense record if no template exists
                         const expenseId = `fixed_${data.targetMonth}_${fieldKey}`;
                         activeSyncedExpenseIds.add(expenseId);
 
@@ -3567,8 +3621,8 @@ export function useStore() {
                             ? newExpenses.map(e => e.id === expenseId ? expenseRecord : e)
                             : [expenseRecord, ...newExpenses];
 
-                        if (!isDemoMode) {
-                            await setDoc(doc(db, "expenses", expenseId), {
+                        batchOps.push((batch) =>
+                            batch.set(doc(db, "expenses", expenseId), {
                                 date: targetDate,
                                 category: defaultCategory,
                                 paymentMethod: defaultPaymentMethod,
@@ -3581,10 +3635,9 @@ export function useStore() {
                                 isTrashed: false,
                                 createdAt: serverTimestamp(),
                                 updatedAt: serverTimestamp()
-                            }, { merge: true });
-                        }
+                            }, { merge: true })
+                        );
                     } else {
-                        // Proportional distribution among matching templates
                         let distributedSum = 0;
                         for (let idx = 0; idx < fieldTemplates.length; idx++) {
                             const template = fieldTemplates[idx];
@@ -3620,8 +3673,8 @@ export function useStore() {
                                ? newExpenses.map(e => e.id === expenseId ? expenseRecord : e)
                                : [expenseRecord, ...newExpenses];
 
-                            if (!isDemoMode) {
-                                await setDoc(doc(db, "expenses", expenseId), {
+                            batchOps.push((batch) =>
+                                batch.set(doc(db, "expenses", expenseId), {
                                     date: targetDate,
                                     category: template.category,
                                     paymentMethod: template.paymentMethod || "銀行振込",
@@ -3634,8 +3687,8 @@ export function useStore() {
                                     isTrashed: false,
                                     createdAt: serverTimestamp(),
                                     updatedAt: serverTimestamp()
-                                }, { merge: true });
-                            }
+                                }, { merge: true })
+                            );
                         }
                     }
                 }
@@ -3647,26 +3700,35 @@ export function useStore() {
                 if (exp.id.startsWith(prefix) && !activeSyncedExpenseIds.has(exp.id)) {
                     if (!exp.isTrashed) {
                         newExpenses = newExpenses.map(e => e.id === exp.id ? { ...e, isTrashed: true, updatedAt: now } : e);
-                        if (!isDemoMode) {
-                            await updateDoc(doc(db, "expenses", exp.id), { isTrashed: true, updatedAt: serverTimestamp() }).catch(() => {});
-                        }
+                        batchOps.push((batch) =>
+                            batch.set(doc(db, "expenses", exp.id), { isTrashed: true, updatedAt: serverTimestamp() }, { merge: true })
+                        );
                     }
                 }
             }
 
-            mutateExpenses(newExpenses, false);
+            batchOps.push((batch) =>
+                batch.set(docRef, {
+                    ...data,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp()
+                }, { merge: true })
+            );
 
-            if (checkDemoMode()) return;
+            const CHUNK_SIZE = 400;
+            for (let i = 0; i < batchOps.length; i += CHUNK_SIZE) {
+                const batch = writeBatch(db);
+                for (const op of batchOps.slice(i, i + CHUNK_SIZE)) {
+                    op(batch);
+                }
+                await batch.commit();
+            }
 
-            // Write fixed cost aggregates
-            await setDoc(docRef, {
-                ...data,
-                createdAt: serverTimestamp(),
-                updatedAt: serverTimestamp()
-            }, { merge: true });
-
-            mutateFixedCosts();
-            mutateExpenses();
+            await mutateFixedCosts(
+                (prev = []) => (prev.some(c => c.id === data.id) ? prev.map(c => c.id === data.id ? record : c) : [...prev, record]),
+                { revalidate: false }
+            );
+            await mutateExpenses(newExpenses, { revalidate: false });
         },
         mqSummaries,
         mutateMqSummaries,

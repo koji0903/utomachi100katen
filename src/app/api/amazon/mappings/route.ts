@@ -153,7 +153,14 @@ export const POST = withAuth(async (req, { uid }) => {
         const operations: Array<(batch: FirebaseFirestore.WriteBatch) => void> = [];
 
         for (const [sku, record] of normalizedMap.entries()) {
-            const docId = encodeURIComponent(sku);
+            const encoded = encodeURIComponent(sku);
+            if (encoded === "." || encoded === ".." || /^__.*__$/.test(encoded)) {
+                return NextResponse.json(
+                    { error: `Invalid SKU identifier: ${sku}` },
+                    { status: 400 }
+                );
+            }
+            const docId = encoded;
             targetDocIds.add(docId);
             operations.push((b) =>
                 b.set(colRef.doc(docId), {
@@ -183,10 +190,19 @@ export const POST = withAuth(async (req, { uid }) => {
             await batch.commit();
         }
 
-        const updatedSnap = await colRef.get();
+        const savedAt = new Date().toISOString();
+        const savedMappings = Array.from(normalizedMap.values()).map((record) => ({
+            id: encodeURIComponent(record.sku),
+            sku: record.sku,
+            asin: record.asin || "",
+            amazonTitle: record.amazonTitle || "",
+            components: record.components,
+            enabled: record.enabled,
+            updatedAt: savedAt,
+        }));
         return NextResponse.json({
             success: true,
-            mappings: updatedSnap.docs.map(serializeDoc),
+            mappings: savedMappings,
         });
     } catch (error) {
         logError("Amazon Mappings POST", error, { uid });

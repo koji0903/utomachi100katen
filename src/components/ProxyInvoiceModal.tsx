@@ -7,6 +7,7 @@ import { ProxyInvoicePreviewModal } from "./ProxyInvoicePreviewModal";
 import { InvoiceEditor } from "@/components/InvoiceEditor";
 import { showNotification } from "@/lib/notifications";
 import { japanDate } from "@/lib/businessDate";
+import { useDialogA11y } from "@/lib/useDialogA11y";
 
 const BRAND = "#b27f79";
 const BRAND_LIGHT = "#fdf5f5";
@@ -19,6 +20,7 @@ interface ProxyInvoiceModalProps {
 }
 
 export function ProxyInvoiceModal({ onClose, editingDoc }: ProxyInvoiceModalProps) {
+    const dialogRef = useDialogA11y<HTMLDivElement>({ isOpen: true, onClose });
     const { suppliers, saveIssuedDocument, updateIssuedDocument } = useStore();
 
     const [supplierId, setSupplierId] = useState(editingDoc?.supplierId ?? "");
@@ -39,7 +41,7 @@ export function ProxyInvoiceModal({ onClose, editingDoc }: ProxyInvoiceModalProp
     const canPreview = supplierId && period && invoiceItems.length > 0;
 
     const handleSave = async (status: "draft" | "issued", openPreviewAfter = false) => {
-        if (!supplier || !period) return;
+        if (isSaving || !supplier || !period) return;
         setIsSaving(true);
         try {
             const payload = {
@@ -91,7 +93,7 @@ export function ProxyInvoiceModal({ onClose, editingDoc }: ProxyInvoiceModalProp
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl translate-y-0 opacity-100 transition-all duration-300">
+            <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="請求書作成代行" className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl translate-y-0 opacity-100 transition-all duration-300">
                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                     <div className="flex items-center gap-2">
                         <div className="p-2 rounded-lg" style={{ backgroundColor: BRAND_LIGHT }}>

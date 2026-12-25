@@ -30,29 +30,31 @@ export function ExpenseReportModal({ isOpen, onClose }: ExpenseReportModalProps)
         .filter(e => e.date >= startDate && e.date <= endDate)
         .sort((a, b) => a.date.localeCompare(b.date));
 
-    const handleDownload = () => {
+    const handleDownload = async () => {
+        if (isGenerating) return;
         setIsGenerating(true);
         try {
-            const doc = generateExpensePDF(filteredExpenses, `${startDate} - ${endDate}`);
+            const doc = await generateExpensePDF(filteredExpenses, `${startDate} - ${endDate}`);
             doc.save(`expense_report_${startDate}_${endDate}.pdf`);
             showNotification("PDFレポートをダウンロードしました。");
         } catch (error) {
             console.error(error);
-            showNotification("PDF作成に失敗しました。");
+            showNotification("PDF作成に失敗しました。", "error");
         } finally {
             setIsGenerating(false);
         }
     };
 
     const handleSendEmail = async () => {
+        if (isSending) return;
         if (!receiptEmail) {
-            showNotification("送信先メールアドレスを入力してください。");
+            showNotification("送信先メールアドレスを入力してください。", "error");
             return;
         }
 
         setIsSending(true);
         try {
-            const doc = generateExpensePDF(filteredExpenses, `${startDate} - ${endDate}`);
+            const doc = await generateExpensePDF(filteredExpenses, `${startDate} - ${endDate}`);
             const pdfBase64 = doc.output('datauristring');
 
             const response = await apiFetch("/api/reports/expenses", {

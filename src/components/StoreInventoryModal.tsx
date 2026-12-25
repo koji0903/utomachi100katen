@@ -150,7 +150,7 @@ export function StoreInventoryModal({ isOpen, onClose, store }: StoreInventoryMo
                             )}
                         </div>
                     ) : (
-                        <div className="bg-white border border-slate-100 rounded-3xl overflow-hidden">
+                        <div className="bg-white border border-slate-100 rounded-3xl overflow-x-auto">
                             <table className="w-full text-left">
                                 <thead className="bg-slate-50 text-[10px] font-black text-slate-400 uppercase tracking-widest">
                                     <tr>

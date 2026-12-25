@@ -226,9 +226,9 @@ export function TransactionDetailView({ id }: TransactionDetailViewProps) {
                                                 <div className="text-sm font-black text-slate-800">{fmtDate(doc.issuedDate)}</div>
                                                 <div className="text-[10px] text-slate-400 font-bold">発行日</div>
                                             </div>
-                                            <div className="flex gap-1.5 animate-in slide-in-from-right-2 opacity-0 group-hover:opacity-100 transition-all duration-300">
-                                                <button className="p-2 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-400 hover:text-blue-600 transition-colors shadow-sm"><Eye className="w-3.5 h-3.5" /></button>
-                                                <button className="p-2 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-400 hover:text-emerald-600 transition-colors shadow-sm"><Download className="w-3.5 h-3.5" /></button>
+                                            <div className="flex gap-1.5 animate-in slide-in-from-right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 transition-all duration-300">
+                                                <button type="button" aria-label="帳票をプレビュー" className="p-2 rounded-lg bg-slate-50 hover:bg-blue-50 text-slate-500 hover:text-blue-600 transition-colors shadow-sm"><Eye className="w-3.5 h-3.5" aria-hidden="true" /></button>
+                                                <button type="button" aria-label="帳票をダウンロード" className="p-2 rounded-lg bg-slate-50 hover:bg-emerald-50 text-slate-500 hover:text-emerald-600 transition-colors shadow-sm"><Download className="w-3.5 h-3.5" aria-hidden="true" /></button>
                                             </div>
                                         </div>
                                     </div>

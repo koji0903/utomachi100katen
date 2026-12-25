@@ -16,6 +16,7 @@ import { confirmDialog } from "@/lib/confirmDialog";
 
 export default function WorkLogsPage() {
     const { 
+        isLoaded,
         workLogs = [], 
         products = [], 
         addWorkLog, 
@@ -139,6 +140,10 @@ export default function WorkLogsPage() {
             }
         }
     };
+
+    if (!isLoaded) {
+        return <div role="status" className="p-4 sm:p-8 text-slate-500 animate-pulse">作業記録を読み込み中...</div>;
+    }
 
     return (
         <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-6 animate-in fade-in duration-300">
