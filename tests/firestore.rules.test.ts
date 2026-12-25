@@ -14,7 +14,7 @@ import {
     assertFails,
     assertSucceeds,
 } from "@firebase/rules-unit-testing";
-import { collection, doc, getDoc, getDocs, increment, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, increment, serverTimestamp, setDoc, Timestamp, updateDoc } from "firebase/firestore";
 import { cancelInventoryRecord, writeSupplierPayment, readInvoicePaymentRecords, runInventoryRecordTransaction } from "../src/lib/inventoryRecordTransaction";
 import { getInvoicePaymentError } from "../src/lib/accountingConsistency";
 import { diffInventoryEffects, getPurchaseInventoryEffects } from "../src/lib/inventoryConsistency";
@@ -134,6 +134,157 @@ describe("firestore.rules", () => {
     it("ルール未定義のコレクションはデフォルト deny", async () => {
         const auth = testEnv.authenticatedContext("user-001").firestore();
         await assertFails(setDoc(doc(auth, "unknown_collection/x"), { v: 1 }));
+    });
+
+    it("一般ユーザーは company_settings/main および settings/auto_report を更新できないが admin は更新できる", async () => {
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+        const admin = testEnv.authenticatedContext("admin-001", { role: "admin" }).firestore();
+
+        await assertFails(setDoc(doc(staff, "company_settings/main"), { companyName: "不正社名" }));
+        await assertFails(setDoc(doc(staff, "settings/auto_report"), { isEnabled: true, emailRecipient: "a@example.com" }));
+
+        await assertSucceeds(setDoc(doc(admin, "company_settings/main"), { companyName: "ウトマチ百貨店" }));
+        await assertSucceeds(setDoc(doc(admin, "settings/auto_report"), { isEnabled: true, emailRecipient: "ops@example.com" }));
+
+        // 読み取りは一般スタッフも可能、物理削除は admin でも不可
+        await assertSucceeds(getDoc(doc(staff, "company_settings/main")));
+        await assertSucceeds(getDoc(doc(staff, "settings/auto_report")));
+        await assertFails(updateDoc(doc(staff, "company_settings/main"), { companyName: "改ざん" }));
+        await assertFails(updateDoc(doc(staff, "settings/auto_report"), { isEnabled: false }));
+        await assertFails(deleteDoc(doc(admin, "company_settings/main")));
+        await assertFails(deleteDoc(doc(admin, "settings/auto_report")));
+    });
+
+    it.each([
+        "sales",
+        "transactions",
+        "transaction_items",
+        "payment_records",
+        "issued_documents",
+        "invoice_payments",
+        "expenses",
+        "stock_movements",
+        "store_stock_movements",
+        "inventory_audits",
+        "print_archives",
+    ])("一般ユーザーは %s を物理削除できないが論理削除は可能で、admin は物理削除できる", async (collectionName) => {
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+        const admin = testEnv.authenticatedContext("admin-001", { role: "admin" }).firestore();
+
+        const staffRef = doc(staff, collectionName, "doc-1");
+        const adminRef = doc(admin, collectionName, "doc-1");
+
+        await assertSucceeds(setDoc(staffRef, { name: "audit-target", isTrashed: false }));
+        await assertSucceeds(updateDoc(staffRef, { isTrashed: true }));
+        await assertFails(deleteDoc(staffRef));
+        await assertSucceeds(deleteDoc(adminRef));
+    });
+
+    it("sync_locks/amazon は一般ユーザー・管理者ともに読み書き不可", async () => {
+        await testEnv.withSecurityRulesDisabled(async (ctx) => {
+            await setDoc(doc(ctx.firestore(), "sync_locks/amazon"), { lockedAt: serverTimestamp() });
+        });
+
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+        const admin = testEnv.authenticatedContext("admin-001", { role: "admin" }).firestore();
+
+        await assertFails(getDoc(doc(staff, "sync_locks/amazon")));
+        await assertFails(setDoc(doc(staff, "sync_locks/amazon"), { locked: true }));
+        await assertFails(getDoc(doc(admin, "sync_locks/amazon")));
+        await assertFails(deleteDoc(doc(admin, "sync_locks/amazon")));
+    });
+
+    it("activities は他人 userId のなりすましや日時偽装を拒否し、正当な追記のみ許可する", async () => {
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+
+        // 他人 userId なりすまし -> 拒否
+        await assertFails(
+            setDoc(doc(staff, "activities/a-spoof"), {
+                type: "update",
+                category: "product",
+                title: "なりすましログ",
+                userId: "other-user",
+                createdAt: serverTimestamp(),
+            }),
+        );
+
+        // createdAt の過去日時偽装 -> 拒否
+        await assertFails(
+            setDoc(doc(staff, "activities/a-backdate"), {
+                type: "update",
+                category: "product",
+                title: "日時偽装ログ",
+                userId: "staff-001",
+                createdAt: Timestamp.fromDate(new Date("2020-01-01T00:00:00Z")),
+            }),
+        );
+
+        // 本人 userId + serverTimestamp -> 許可
+        await assertSucceeds(
+            setDoc(doc(staff, "activities/a-ok"), {
+                type: "update",
+                category: "product",
+                title: "正常ログ",
+                userId: "staff-001",
+                createdAt: serverTimestamp(),
+            }),
+        );
+
+        // userId 未設定 + serverTimestamp -> 許可
+        await assertSucceeds(
+            setDoc(doc(staff, "activities/a-ok-nouid"), {
+                type: "update",
+                category: "product",
+                title: "UIDなし正常ログ",
+                createdAt: serverTimestamp(),
+            }),
+        );
+    });
+
+    it("sync_logs は type: Amazon や日時偽装を拒否し、正当な Square 同期ログのみ許可する", async () => {
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+
+        // type: Amazon 偽装 -> 拒否
+        await assertFails(
+            setDoc(doc(staff, "sync_logs/s-amazon"), {
+                type: "Amazon",
+                status: "success",
+                timestamp: serverTimestamp(),
+            }),
+        );
+
+        // timestamp 偽装 -> 拒否
+        await assertFails(
+            setDoc(doc(staff, "sync_logs/s-backdate"), {
+                type: "Square",
+                status: "success",
+                timestamp: Timestamp.fromDate(new Date("2020-01-01T00:00:00Z")),
+            }),
+        );
+
+        // 正当な Square 同期ログ -> 許可
+        await assertSucceeds(
+            setDoc(doc(staff, "sync_logs/s-ok"), {
+                type: "Square",
+                status: "success",
+                storeId: "store-1",
+                productCount: 10,
+                orderCount: 2,
+                timestamp: serverTimestamp(),
+            }),
+        );
+    });
+
+    it("products は負の sellingPrice / costPrice を拒否し、0以上・未設定を許可する", async () => {
+        const staff = testEnv.authenticatedContext("staff-001").firestore();
+
+        await assertFails(setDoc(doc(staff, "products/p-neg-sell"), { name: "NG売価", sellingPrice: -1 }));
+        await assertFails(setDoc(doc(staff, "products/p-neg-cost"), { name: "NG原価", costPrice: -100 }));
+
+        await assertSucceeds(setDoc(doc(staff, "products/p-ok"), { name: "OK商品", costPrice: 0, sellingPrice: 500 }));
+        await assertFails(updateDoc(doc(staff, "products/p-ok"), { sellingPrice: -10 }));
+        await assertFails(updateDoc(doc(staff, "products/p-ok"), { costPrice: -1 }));
+        await assertSucceeds(updateDoc(doc(staff, "products/p-ok"), { costPrice: null, sellingPrice: 0 }));
     });
 });
 

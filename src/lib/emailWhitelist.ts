@@ -17,11 +17,17 @@ export async function isRecipientAllowed(recipient: string): Promise<boolean> {
 
     const list = new Set<string>();
     
-    // GMAIL_USER (送信元) および デフォルト通知先 info@matching-k.jp は常に許可
+    // GMAIL_USER (送信元) および環境変数 DEFAULT_NOTIFICATION_EMAILS（未設定時は運用デフォルト）を許可
     if (process.env.GMAIL_USER) {
         list.add(process.env.GMAIL_USER.trim().toLowerCase());
     }
-    list.add("info@matching-k.jp");
+    const envDefaults = (process.env.DEFAULT_NOTIFICATION_EMAILS ?? "info@matching-k.jp")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+    for (const email of envDefaults) {
+        list.add(email);
+    }
 
     if (adminDb) {
         try {

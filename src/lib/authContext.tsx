@@ -4,8 +4,12 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { User, onAuthStateChanged, signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 
+export type UserRole = "admin" | "staff";
+
 interface AuthContextType {
     user: User | null;
+    role: UserRole;
+    isAdmin: boolean;
     loading: boolean;
     isDemoMode: boolean;
     loginAsDemo: () => void;
@@ -14,6 +18,8 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({
     user: null,
+    role: "staff",
+    isAdmin: false,
     loading: true,
     isDemoMode: false,
     loginAsDemo: () => {},
@@ -22,6 +28,7 @@ const AuthContext = createContext<AuthContextType>({
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
+    const [role, setRole] = useState<UserRole>("staff");
     const [loading, setLoading] = useState(true);
     const [isDemoMode, setIsDemoMode] = useState(false);
 
@@ -34,6 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (demoModeActive) {
             setIsDemoMode(true);
+            setRole("staff");
             setUser({
                 uid: "demo-user",
                 email: "demo@example.com",
@@ -46,9 +54,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setLoading(false);
         }
 
-        const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+        const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
             if (typeof window !== "undefined" && !(isDemoEnabled && localStorage.getItem("demo_mode") === "true")) {
                 setUser(currentUser);
+                if (currentUser) {
+                    try {
+                        const tokenResult = await currentUser.getIdTokenResult();
+                        setRole(tokenResult.claims?.role === "admin" ? "admin" : "staff");
+                    } catch {
+                        setRole("staff");
+                    }
+                } else {
+                    setRole("staff");
+                }
                 setLoading(false);
             }
         });
@@ -68,6 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             localStorage.setItem("demo_mode", "true");
         }
         setIsDemoMode(true);
+        setRole("staff");
         setUser({
             uid: "demo-user",
             email: "demo@example.com",
@@ -84,12 +103,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             localStorage.removeItem("demo_mode");
         }
         setIsDemoMode(false);
+        setRole("staff");
         setUser(null);
         await signOut(auth);
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, isDemoMode, loginAsDemo, logout }}>
+        <AuthContext.Provider value={{ user, role, isAdmin: role === "admin", loading, isDemoMode, loginAsDemo, logout }}>
             {children}
         </AuthContext.Provider>
     );

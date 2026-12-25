@@ -8,6 +8,7 @@ import { showNotification } from "@/lib/notifications";
 import { confirmDialog } from "@/lib/confirmDialog";
 import { isTrustedStorageUrl } from "@/lib/safeUrl";
 import { useDialogA11y } from "@/lib/useDialogA11y";
+import { resolveStorageFileUrl } from "@/lib/storageSignedUrl";
 
 const CATEGORIES: ArchiveCategory[] = ['出荷伝票', '請求書', '領収書', '納品書', 'その他'];
 
@@ -28,15 +29,31 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
     const [isSaving, setIsSaving] = useState(false);
     const [isSavingCategory, setIsSavingCategory] = useState(false);
     const [isPrinting, setIsPrinting] = useState(false);
+    const [resolvedFileUrl, setResolvedFileUrl] = useState<string | null>(
+        isTrustedStorageUrl(archive.fileUrl) ? archive.fileUrl : null
+    );
+    const [isLoadingFileUrl, setIsLoadingFileUrl] = useState(false);
 
     useEffect(() => {
-        if (isOpen && archive) {
-            setMemo(archive.memo || "");
-            setSelectedCategory(archive.category);
-            setIsEditingMemo(false);
-            setIsEditingCategory(false);
-            setNewTag("");
-        }
+        if (!isOpen || !archive) return;
+        setMemo(archive.memo || "");
+        setSelectedCategory(archive.category);
+        setIsEditingMemo(false);
+        setIsEditingCategory(false);
+        setNewTag("");
+
+        let cancelled = false;
+        setIsLoadingFileUrl(true);
+        resolveStorageFileUrl({ storagePath: archive.storagePath, fileUrl: archive.fileUrl })
+            .then((url) => {
+                if (!cancelled) setResolvedFileUrl(url);
+            })
+            .finally(() => {
+                if (!cancelled) setIsLoadingFileUrl(false);
+            });
+        return () => {
+            cancelled = true;
+        };
     }, [isOpen, archive]);
 
     if (!isOpen) return null;
@@ -96,16 +113,21 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
     };
 
     const handlePrint = async () => {
-        if (!isTrustedStorageUrl(archive.fileUrl)) {
-            showNotification("許可されていないファイルURLのため印刷できません。", "error");
-            return;
-        }
         setIsPrinting(true);
         logArchiveActivity(archive.id, 'print', '印刷用データを準備しています');
         
         try {
+            const targetUrl = resolvedFileUrl || await resolveStorageFileUrl({
+                storagePath: archive.storagePath,
+                fileUrl: archive.fileUrl,
+            });
+            if (!targetUrl || !isTrustedStorageUrl(targetUrl)) {
+                showNotification("許可されていないファイルURLのため印刷できません。", "error");
+                setIsPrinting(false);
+                return;
+            }
             // Fetch the PDF as a blob to bypass cross-origin print blocks
-            const response = await fetch(archive.fileUrl);
+            const response = await fetch(targetUrl);
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
@@ -139,8 +161,11 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
             };
         } catch (error) {
             console.error("Print failed, falling back to new tab:", error);
-            // Fallback: Open in new tab safely
-            window.open(archive.fileUrl, '_blank', 'noopener,noreferrer');
+            if (resolvedFileUrl && isTrustedStorageUrl(resolvedFileUrl)) {
+                window.open(resolvedFileUrl, '_blank', 'noopener,noreferrer');
+            } else {
+                showNotification("ファイルの印刷に失敗しました。", "error");
+            }
             setIsPrinting(false);
         }
     };
@@ -175,9 +200,9 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                                 <Printer className={`w-4 h-4 ${isPrinting ? 'animate-pulse' : ''}`} /> 
                                 {isPrinting ? '準備中...' : '印刷'}
                             </button>
-                            {isTrustedStorageUrl(archive.fileUrl) && (
+                            {resolvedFileUrl && isTrustedStorageUrl(resolvedFileUrl) && (
                                 <a 
-                                    href={archive.fileUrl} 
+                                    href={resolvedFileUrl} 
                                     target="_blank" 
                                     rel="noopener noreferrer"
                                     className="p-2 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-all"
@@ -190,9 +215,14 @@ export function ArchiveDetailModal({ isOpen, onClose, archive }: ArchiveDetailMo
                         </div>
                     </div>
                     <div className="flex-1 relative bg-slate-200 shadow-inner overflow-hidden">
-                        {isTrustedStorageUrl(archive.fileUrl) ? (
+                        {isLoadingFileUrl ? (
+                            <div className="w-full h-full flex items-center justify-center text-sm font-bold text-slate-500 p-6">
+                                <Loader2 className="w-5 h-5 animate-spin mr-2" />
+                                ファイルを読み込み中...
+                            </div>
+                        ) : resolvedFileUrl && isTrustedStorageUrl(resolvedFileUrl) ? (
                             <iframe 
-                                src={`${archive.fileUrl}#toolbar=0&navpanes=0&scrollbar=1`} 
+                                src={`${resolvedFileUrl}#toolbar=0&navpanes=0&scrollbar=1`} 
                                 className="w-full h-full border-none"
                                 title="PDF Preview"
                             />

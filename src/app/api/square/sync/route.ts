@@ -3,11 +3,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSquareOrders, updateSquareInventory, findSquareCatalogByJan } from "@/lib/square";
+import { adminDb } from "@/lib/firebase-admin";
 import { withAuth, parseJson, internalError, logError } from "@/lib/apiAuth";
 
 /**
  * Square Proxy API: サーバー側でしか実行できない Square API 通信を代行する。
- * Firestore へのアクセスは行わない。
+ * locationId は Firestore の有効な retailStores または環境変数 SQUARE_LOCATION_ID と照合する。
  */
 
 const inventoryUpdateSchema = z.object({
@@ -31,6 +32,18 @@ const bodySchema = z.discriminatedUnion("action", [
     }),
 ]);
 
+async function isAllowedSquareLocationId(locationId: string): Promise<boolean> {
+    if (process.env.SQUARE_LOCATION_ID && locationId === process.env.SQUARE_LOCATION_ID) {
+        return true;
+    }
+    if (!adminDb) return false;
+    const snap = await adminDb
+        .collection("retailStores")
+        .where("squareLocationId", "==", locationId)
+        .get();
+    return snap.docs.some((doc) => doc.data().isTrashed !== true);
+}
+
 export const POST = withAuth(async (req, { uid }) => {
     const parsed = await parseJson(req, bodySchema);
     if (parsed instanceof NextResponse) return parsed;
@@ -44,6 +57,9 @@ export const POST = withAuth(async (req, { uid }) => {
             if (!squareLocationId) {
                 return NextResponse.json({ error: "Location ID missing" }, { status: 400 });
             }
+            if (!(await isAllowedSquareLocationId(squareLocationId))) {
+                return NextResponse.json({ error: "Unregistered Square locationId" }, { status: 403 });
+            }
             const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
             const beginTime = sevenDaysAgo.toISOString();
             const orders = await getSquareOrders(squareLocationId, beginTime);
@@ -53,6 +69,9 @@ export const POST = withAuth(async (req, { uid }) => {
         if (parsed.action === "update-inventory") {
             if (!squareLocationId) {
                 return NextResponse.json({ error: "Location ID missing" }, { status: 400 });
+            }
+            if (!(await isAllowedSquareLocationId(squareLocationId))) {
+                return NextResponse.json({ error: "Unregistered Square locationId" }, { status: 403 });
             }
             await updateSquareInventory(squareLocationId, parsed.inventoryUpdates);
             return NextResponse.json({ success: true });

@@ -136,6 +136,45 @@ export const POST = withAuth(async (req: NextRequest, { uid }) => {
         }
 
         const object = bucket.file(fullStoragePath);
+        const privateMode = String(formData.get("privateMode") ?? "") === "true";
+
+        if (privateMode) {
+            // 機密証憑向け: 永続・無認証の firebaseStorageDownloadTokens を付与せずに保存し、
+            // 初回表示用の短命 Signed URL（10分有効）を返す
+            await object.save(buffer, {
+                contentType: file.type,
+                resumable: false,
+                metadata: {
+                    metadata: {
+                        uploadedBy: uid,
+                    },
+                },
+            });
+
+            let url = "";
+            try {
+                const [signedUrl] = await object.getSignedUrl({
+                    version: "v4",
+                    action: "read",
+                    expires: Date.now() + 10 * 60 * 1000,
+                });
+                url = signedUrl;
+            } catch {
+                // Emulator 等で署名鍵が無い場合のみ開発用フォールバック
+                if (process.env.NODE_ENV !== "production") {
+                    const fallbackToken = crypto.randomUUID();
+                    await object.setMetadata({
+                        metadata: { uploadedBy: uid, firebaseStorageDownloadTokens: fallbackToken },
+                    });
+                    url = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(fullStoragePath)}?alt=media&token=${fallbackToken}`;
+                } else {
+                    throw new Error("Signed URL generation failed");
+                }
+            }
+
+            return NextResponse.json({ url, storagePath: fullStoragePath, isPrivate: true });
+        }
+
         const downloadToken = crypto.randomUUID();
         
         await object.save(buffer, {

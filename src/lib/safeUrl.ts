@@ -3,6 +3,34 @@ const ALLOWED_STORAGE_HOSTS = new Set([
     "storage.googleapis.com",
 ]);
 
+const ALLOWED_STORAGE_PREFIXES = new Set([
+    "products",
+    "print-archives",
+    "settings",
+    "stores",
+    "invoices",
+    "delivery_notes",
+    "receipts",
+    "summaries",
+    "estimates",
+    "reports",
+]);
+
+/**
+ * Firebase Storage 上のオブジェクトパスが許可されたフォルダ配下かつ
+ * パストラバーサルを含まない安全な相対パスかどうかを検証する。
+ */
+export function isAllowedStoragePath(rawPath: string | undefined | null): boolean {
+    if (!rawPath || typeof rawPath !== "string") return false;
+    const trimmed = rawPath.trim();
+    if (!trimmed || trimmed.length > 500) return false;
+    if (trimmed.startsWith("/") || trimmed.includes("\\") || trimmed.includes("\0")) return false;
+    const segments = trimmed.split("/");
+    if (segments.length < 2) return false;
+    if (segments.some((seg) => !seg || seg === "." || seg === "..")) return false;
+    return ALLOWED_STORAGE_PREFIXES.has(segments[0]);
+}
+
 /**
  * http: または https: スキームの安全な外部URLかどうかを検証する。
  * javascript:, data:, vbscript: 等を遮断する。

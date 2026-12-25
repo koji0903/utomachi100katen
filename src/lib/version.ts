@@ -11,10 +11,11 @@ export interface VersionInfo {
     features: FeatureStatus[];
 }
 
-export const CURRENT_VERSION = "v1.38.0";
+export const CURRENT_VERSION = "v1.39.0";
 export const RELEASE_DATE = "2026.12.25";
 
 export const FEATURE_STATUS_LIST: FeatureStatus[] = [
+    { name: "RBAC権限分離・証憑の短命署名URL化・リポジトリ衛生強化（Phase 4）", description: "Firebase Custom Claims（admin/staff）による設定・会計物理削除の権限制御、監査ログのなりすまし防止、スキャン書類保管の短命Signed URL閲覧移行、Squareロケーション照合・HSTS追加、検証スクリプト整理を実施しました。", status: "completed" },
     { name: "セキュリティ・コスト・パフォーマンス・UI/a11yの総合強化（Phase 1〜3）", description: "ファイルURL/PDF検証・IDトークン失効確認・認証別キャッシュ分離・単一CRUDのローカルキャッシュ化・EC/POS同期のN+1解消・コックピット遅延ロード＆計算分離・主要モーダルa11y統一・二重送信防止・モバイル操作性とエラー画面を整備しました。", status: "completed" },
     { name: "在庫移動・変換履歴の時点在庫数表示", description: "商品ごとの「在庫移動・変換履歴」モーダルで、各入出庫の増減数とあわせてその時点での在庫数を表示します。在庫変換・商品制作の重複計上も防止しています。", status: "completed" },
     { name: "アプリ内の確認ダイアログ", description: "削除・取消・同期などの確認を専用ダイアログに統一。操作内容に応じたボタン名と色で表示し、初期選択はキャンセルです。", status: "completed" },

@@ -17,6 +17,7 @@
     "dev:emulator": "concurrently -k -n emulator,next -c yellow,cyan \"npm:emulator:start\" \"cross-env NEXT_PUBLIC_USE_EMULATOR=true FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 next dev\"",
     "seed:emulator": "cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 SEED_TARGET=emulator tsx scripts/seed-staging.ts",
     "seed:staging": "cross-env SEED_TARGET=staging tsx scripts/seed-staging.ts",
+    "admin:set-role": "tsx scripts/set-admin-claim.ts",
     "deploy:rules:prod": "firebase deploy --only firestore:rules,firestore:indexes,storage --project default",
     "deploy:rules:staging": "firebase deploy --only firestore:rules,firestore:indexes,storage --project staging"
   },
