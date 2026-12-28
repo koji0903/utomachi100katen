@@ -110,11 +110,23 @@ export default function UpdatesPage() {
                 </div>
 
                 <div className="space-y-8 pl-5 relative border-l-2 border-slate-100 ml-5">
-                    {/* v1.39.0 */}
+                    {/* v1.39.1 */}
                     <div className="relative">
                         <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-blue-600 border-4 border-white shadow-sm ring-4 ring-blue-50" />
                         <div>
                             <div className="text-xs font-black text-blue-600 mb-1 uppercase tracking-wider">{CURRENT_VERSION} - {RELEASE_DATE}</div>
+                            <h3 className="font-bold text-slate-800 mb-2">在庫履歴の残高計算を伝票日順に修正</h3>
+                            <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
+                                <li><strong>在庫移動・変換履歴の並び順と残高逆算の整合性改善</strong>：これまで登録日時（<code>createdAt</code>）順で残高を逆算していたため、後日登録された入出庫があると伝票日ベースの残高と乖離して見える場合がありました。伝票日（<code>date</code>）の新しい順（同日は登録日時の新しい順）に並び替えて残高を逆算するよう修正し、後日登録ケースの単体テストを追加しました。</li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    {/* v1.39.0 */}
+                    <div className="relative">
+                        <div className="absolute -left-[2.15rem] top-1.5 w-4 h-4 rounded-full bg-slate-300 border-4 border-white shadow-sm" />
+                        <div>
+                            <div className="text-xs font-black text-slate-400 mb-1 uppercase tracking-wider">v1.39.0 - 2026.12.25</div>
                             <h3 className="font-bold text-slate-800 mb-2">RBAC権限分離・証憑の短命署名URL化・セキュリティ最終強化（Phase 4）</h3>
                             <ul className="list-disc pl-5 space-y-2 text-sm text-slate-600">
                                 <li><strong>RBAC権限分離とFirestoreルール厳格化</strong>：Firebase Custom Claims（<code>role: admin / staff</code>）管理スクリプトとクライアントロール認識を導入。自社設定・自動レポート設定の変更および会計・在庫監査系11コレクションの物理削除を管理者限定とし、<code>sync_locks</code> 参照遮断、<code>activities</code> / <code>sync_logs</code> のなりすまし・日時偽装防止、商品価格の非負検証を追加。</li>
