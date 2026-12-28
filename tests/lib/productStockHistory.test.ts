@@ -278,4 +278,48 @@ describe("buildProductStockHistory", () => {
             { id: "first", stockAfter: 5 },
         ]);
     });
+
+    it("後日登録（登録日時が後）の入庫があっても、伝票日順に残高を逆算する", () => {
+        const movements: StockMovement[] = [
+            {
+                id: "m-in-late-registered",
+                productId: "p1",
+                productName: "商品A",
+                type: "in",
+                quantity: 10,
+                reason: "purchase",
+                date: "2026-12-23",
+                createdAt: "2026-12-25T10:00:00Z",
+            },
+            {
+                id: "m-out",
+                productId: "p1",
+                productName: "商品A",
+                type: "out",
+                quantity: 4,
+                reason: "sale",
+                date: "2026-12-24",
+                createdAt: "2026-12-24T10:00:00Z",
+            },
+        ];
+
+        const history = buildProductStockHistory({
+            productId: "p1",
+            currentStock: 6,
+            stockMovements: movements,
+            stockConversions: [],
+            compositeProductions: [],
+        });
+
+        expect(history.map((h) => ({
+            id: h.id,
+            date: h.date,
+            delta: h.delta,
+            stockAfter: h.stockAfter,
+            stockBefore: h.stockBefore,
+        }))).toEqual([
+            { id: "m-out", date: "2026-12-24", delta: -4, stockAfter: 6, stockBefore: 10 },
+            { id: "m-in-late-registered", date: "2026-12-23", delta: 10, stockAfter: 10, stockBefore: 0 },
+        ]);
+    });
 });

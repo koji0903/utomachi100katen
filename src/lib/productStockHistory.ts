@@ -40,6 +40,12 @@ export function getStockMovementDelta(type: 'in' | 'out' | 'adjustment', quantit
     return qty;
 }
 
+function getDateSortKey(date?: string): number {
+    if (!date) return 0;
+    const ms = new Date(date).getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+}
+
 function getSortTimestamp(item: { createdAt?: unknown; date?: string }): number {
     const createdAt = item.createdAt as { seconds?: number; nanoseconds?: number } | string | number | Date | undefined;
     if (createdAt && typeof createdAt === 'object' && typeof (createdAt as { seconds?: number }).seconds === 'number') {
@@ -180,8 +186,11 @@ export function buildProductStockHistory({
         });
     }
 
-    // 新しい順（降順）に並び替え
+    // 伝票日（date）の新しい順（降順）に並び替え、同日の場合は登録日時（createdAt）の新しい順にする
     items.sort((a, b) => {
+        const dateA = getDateSortKey(a.date);
+        const dateB = getDateSortKey(b.date);
+        if (dateA !== dateB) return dateB - dateA;
         const valA = getSortTimestamp(a);
         const valB = getSortTimestamp(b);
         if (valA !== valB) return valB - valA;
